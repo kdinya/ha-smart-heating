@@ -2,6 +2,9 @@
 
 ## 1.0.9 — 2026-12-14
 
+- Card: the grid and inverter icons next to the title are larger and drawn as a power pylon and an inverter (display with a sine wave, vents, a blinking LED).
+- Card: the "power goes off / comes back" line above the room temperature now has two short rows: a small label with a bulb icon and the time in a coloured pill (amber before an outage, green before power comes back), so it no longer spreads sideways next to the temperature.
+- Card: animated background in the temperature dial — a slowly turning glow, a tick ring with a sweeping light and rising sparks. Warm colours while heating or pre-heating, cool while idle, calm grey when heating is off. Pauses off-screen and with reduced motion. Switch: card editor → **Animated temperature dial background** (`dial_fx: false`).
 - New: the centre button of the bottom panel (flame) is now active. It opens a window with the outage schedule and pre-heat settings (the same as in the card editor: schedule switch, minutes before the outage to turn off, minutes to resume, pre-heat switch, check time and delta), so they can be changed without opening the editor. The button is highlighted while the schedule control is on. The window changes only these settings; sensors and the inverter template stay in the editor.
 - New: two small status icons in the bottom-left corner of the card screen (only when an outage sensor is selected): outage schedule control (green — on, red — boiler turned off before the outage, grey and crossed out — off) and pre-heat (orange — on, pulsing while the pre-heat window is running, grey — off). The tooltip names the state and the check time.
 - Card editor: in the outage section the captions of the schedule and pre-heat fields and switches are now under their field or switch.
