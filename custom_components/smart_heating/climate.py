@@ -20,6 +20,10 @@ from .coordinator import SmartHeatingData
 
 _LOGGER = logging.getLogger(__name__)
 
+# Home Assistant 2026.12+ uses native_* temperature properties; the old names
+# stop working in 2027.11. Older versions only know the old names.
+_NATIVE_TEMPERATURES = hasattr(ClimateEntity, "native_current_temperature")
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     """Set up the single climate entity of a Smart Heating device."""
@@ -30,7 +34,10 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
     """Hysteresis thermostat exposed as a climate entity."""
 
     _attr_has_entity_name = True
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    if _NATIVE_TEMPERATURES:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
@@ -138,8 +145,9 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
             c2 = attributes.get("contact_2_enabled")
             if c2 is not None:
                 self.data.contact_2_enabled = bool(c2)
-            self.data.evaluate()
         self._remove_listener = self.data.async_add_listener(self.async_write_ha_state)
+        # Stage 2.0: relays are driven only from here on, with the restored mode.
+        self.data.mark_restored()
 
     async def async_will_remove_from_hass(self) -> None:
         """Drop the state listener."""
@@ -151,13 +159,25 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
             self._remove_listener()
             self._remove_listener = None
 
-    @property
-    def current_temperature(self) -> float | None:
-        return self.data.room_temperature
+    if _NATIVE_TEMPERATURES:
 
-    @property
-    def target_temperature(self) -> float:
-        return self.data.target_temperature
+        @property
+        def native_current_temperature(self) -> float | None:
+            return self.data.room_temperature
+
+        @property
+        def native_target_temperature(self) -> float:
+            return self.data.target_temperature
+
+    else:
+
+        @property
+        def current_temperature(self) -> float | None:
+            return self.data.room_temperature
+
+        @property
+        def target_temperature(self) -> float:
+            return self.data.target_temperature
 
     @property
     def hvac_mode(self) -> HVACMode:

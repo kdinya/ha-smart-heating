@@ -216,7 +216,7 @@ class CoordinatorContractTests(unittest.TestCase):
 
     def _evaluate_body(self) -> str:
         source = (COMPONENT / "coordinator.py").read_text()
-        match = re.search(r"def evaluate\(self\) -> None:(.*?)\n    @callback", source, re.S)
+        match = re.search(r"def evaluate\(self(?:, only_if_changed: bool = False)?\) -> None:(.*?)\n    @callback", source, re.S)
         self.assertIsNotNone(match, "evaluate() not found in coordinator.py")
         return match.group(1)
 

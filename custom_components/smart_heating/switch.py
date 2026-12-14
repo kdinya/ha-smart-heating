@@ -85,7 +85,7 @@ class BoilerSwitch(SwitchEntity):
         if not entity_id:
             return
         await self.data.hass.services.async_call(
-            "switch", service, {"entity_id": entity_id}
+            entity_id.split(".", 1)[0], service, {"entity_id": entity_id}
         )
 
     async def async_turn_on(self, **kwargs) -> None:
