@@ -389,6 +389,81 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   if (calls[calls.length - 1][2].outage_control_enabled !== false) throw new Error('schedule control off not saved');
 }
 
+// outage schedule / pre-heat: status icons, centre panel button window, editor captions under fields
+{
+  const st = hass.states['climate.smart_heating'];
+  const mk = (extra) => ({ ...hass, states: { ...hass.states, 'climate.smart_heating': { ...st, attributes: { ...st.attributes, ...extra } } } });
+  const oc = document.createElement('smart-heating-card');
+  document.body.appendChild(oc);
+  oc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
+  const sq = sel => oc.shadowRoot.querySelector(sel);
+  // no outage sensor: no status icons, centre button inactive but clickable
+  oc.hass = mk({});
+  if (sq('.sh-status')) throw new Error('status icons shown without an outage sensor');
+  const fire = sq('[data-outage-btn]');
+  if (!fire || fire.classList.contains('active') || /pointer-events:\s*none/.test(fire.outerHTML)) throw new Error('centre button should be clickable');
+  fire.click();
+  if (!sq('.outage-backdrop') || !sq('[data-od-hint]')) throw new Error('outage window / hint missing without a sensor');
+  sq('.outage-close').click();
+  if (sq('.outage-backdrop')) throw new Error('outage window did not close');
+  // sensor set, schedule on, pre-heat on and running
+  const occ = [];
+  const h2 = mk({ outage_entity: 'sensor.next_outage', outage_control_enabled: true, outage_pre_off_min: 1, outage_resume_min: 15, preheat_enabled: true, preheat_lead_min: 20, preheat_delta: 0.1, power_mode: 'preheat' });
+  h2.callService = (...args) => { occ.push(args); return Promise.resolve(); };
+  oc.hass = h2;
+  const icons = [...oc.shadowRoot.querySelectorAll('.sh-status-icon')].map(i => i.dataset.status + ':' + i.dataset.on).join(',');
+  if (icons !== 'outage:1,preheat:1') throw new Error('status icons wrong: ' + icons);
+  if (!sq('[data-status="preheat"]').getAttribute('style').includes('sh-status-pulse')) throw new Error('running pre-heat should pulse');
+  if (!sq('[data-status="preheat"]').title.includes('Триває прогрів')) throw new Error('pre-heat tooltip not translated');
+  if (!sq('[data-outage-btn]').classList.contains('active')) throw new Error('centre button not active with schedule control on');
+  // schedule off: both icons dim
+  oc.hass = mk({ outage_entity: 'sensor.next_outage', outage_control_enabled: false, preheat_enabled: true, preheat_lead_min: 20, outage_pre_off_min: 1 });
+  const off = [...oc.shadowRoot.querySelectorAll('.sh-status-icon')].map(i => i.dataset.on).join(',');
+  if (off !== '0,0') throw new Error('icons should be off with schedule control off: ' + off);
+  oc.hass = h2;
+  sq('[data-outage-btn]').click();
+  if (sq('[data-od-hint]')) throw new Error('hint shown with a sensor selected');
+  for (const k of ['outage_pre_off_min', 'outage_resume_min', 'preheat_lead_min', 'preheat_delta']) if (!sq(`[data-od-val="${k}"]`)) throw new Error('window field missing: ' + k);
+  // the draft survives a hass update while the window is open
+  sq('[data-od-step="outage_pre_off_min"][data-delta="1"]').click();
+  oc.hass = { ...h2 };
+  if (sq('[data-od-val="outage_pre_off_min"]').textContent !== '2') throw new Error('draft lost on hass update');
+  // pre-heat check not earlier than the turn-off: error, no save
+  oc._outageDraft.outage_pre_off_min = 20; oc.render();
+  if (!sq('[data-od-error]') || !sq('[data-od-save]').disabled) throw new Error('invalid pre-heat accepted in the window');
+  sq('[data-od-save]').click();
+  if (occ.length) throw new Error('invalid settings saved from the window');
+  oc._outageDraft.outage_pre_off_min = 5; oc.render();
+  sq('[data-od-step="preheat_delta"][data-delta="0.1"]').click();
+  sq('[data-od-save]').click();
+  await new Promise(r => setTimeout(r, 0));
+  const sv = occ[occ.length - 1];
+  if (!sv || sv[1] !== 'set_power_outage' || sv[2].outage_pre_off_min !== 5 || sv[2].preheat_delta !== 0.2 || sv[2].preheat_lead_min !== 20) throw new Error('window settings not saved: ' + JSON.stringify(sv));
+  for (const k of ['outage_entity', 'power_back_entity', 'inverter_template']) if (k in sv[2]) throw new Error('window must not touch ' + k);
+  if (sq('.outage-backdrop')) throw new Error('window should close after saving');
+  // switching the schedule off hides the rest
+  sq('[data-outage-btn]').click();
+  sq('[data-od-toggle="outage_control_enabled"]').click();
+  if (sq('[data-od-val="outage_pre_off_min"]') || sq('[data-od-toggle="preheat_enabled"]')) throw new Error('fields shown with schedule control off');
+  // opening the schedule window closes this one
+  sq('[data-program-btn]').click();
+  if (sq('.outage-backdrop')) throw new Error('outage window left open under the schedule window');
+  // English texts
+  oc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  oc._scheduleOpen = false; oc._outageOpen = true; oc._outageDraft = null; oc.render();
+  const eh = sq('.outage-backdrop').innerHTML;
+  if (/[\u0400-\u04FF]/.test(eh)) throw new Error('Ukrainian text in English outage window');
+  // editor: captions under the schedule fields and switches
+  const ed = document.createElement('smart-heating-card-editor');
+  document.body.appendChild(ed);
+  ed.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
+  ed.hass = h2; ed._open.connection = true; ed.render();
+  for (const sel of ['[data-power-toggle="outage_control_enabled"]', '[data-power-toggle="preheat_enabled"]', '[data-power="outage_pre_off_min"]', '[data-power="preheat_delta"]']) {
+    const el = ed.shadowRoot.querySelector(sel);
+    if (!el || el.nextElementSibling?.tagName !== 'LABEL' || el.previousElementSibling) throw new Error('caption should be under ' + sel);
+  }
+}
+
 // stage 3: editor sections are unique (the "outdoor temperature" block must not be duplicated)
 {
   const ids = [...editor.shadowRoot.querySelectorAll('[data-section]')].map(b => b.dataset.section);
