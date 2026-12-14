@@ -362,6 +362,20 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   if (pe.config.outage_pre_off_min !== undefined) throw new Error('power settings leaked into the card config');
 }
 
+// a render failure must not escape setConfig/hass (HA would show only "Configuration error")
+{
+  const broken = document.createElement('smart-heating-card');
+  document.body.appendChild(broken);
+  broken._render = () => { throw new Error('boom'); };
+  const origErr = console.error; console.error = () => {};
+  try {
+    broken.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+    broken.hass = hass;
+  } finally { console.error = origErr; }
+  const txt = broken.shadowRoot.innerHTML;
+  if (!txt.includes('Smart Heating card display error') || !txt.includes('boom')) throw new Error('render error was not shown on the card');
+}
+
 console.log('SMOKE OK');
 
 process.exit(0);
