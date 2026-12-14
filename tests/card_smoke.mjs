@@ -320,19 +320,30 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   localStorage.removeItem('smart-heating-programs');
 }
 
-// stage 5: power pill and editor settings
+// stage 5: grid/inverter icon, schedule line and editor settings
 {
   const st = hass.states['climate.smart_heating'];
+  const inH = (m) => new Date(Date.now() + m * 60000).toISOString();
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(8, 0, 0, 0);
   const powerHass = { ...hass, states: { ...hass.states, 'climate.smart_heating': { ...st, attributes: { ...st.attributes,
-    power_mode: 'inverter', contact_1_effective: false, contact_2_effective: false, inverter_template: "{{ 1 > 0 }}" } } } };
+    power_mode: 'inverter', contact_1_effective: false, contact_2_effective: false, inverter_template: "{{ 1 > 0 }}",
+    outage_entity: 'sensor.next_outage', power_next_outage: tomorrow.toISOString(),
+    power_back_entity: 'sensor.power_back', power_back_at: inH(-5) } } } };
   const pc = document.createElement('smart-heating-card');
   document.body.appendChild(pc);
   pc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
   pc.hass = powerHass;
   const ph = pc.shadowRoot.innerHTML;
-  if (!ph.includes('power-pill') || !ph.includes('Інвертор')) throw new Error('power pill missing in inverter mode');
-  const normal = pc.shadowRoot && card.shadowRoot.innerHTML;
-  if (normal.includes('power-pill')) throw new Error('power pill shown in normal mode');
+  if (!ph.includes('power-icon') || !ph.includes('Живлення від інвертора')) throw new Error('inverter icon missing');
+  const times = pc.shadowRoot.querySelector('.power-times');
+  if (!times || !times.textContent.includes('Вимкнення завтра 08:00') || times.textContent.includes('Увімкнення')) throw new Error('power times wrong: ' + (times && times.textContent));
+  const normal = card.shadowRoot.innerHTML;
+  if (normal.includes('power-icon') || normal.includes('power-times')) throw new Error('power UI shown without settings');
+  const gridHass = { ...powerHass, states: { ...powerHass.states, 'climate.smart_heating': { ...powerHass.states['climate.smart_heating'], attributes: { ...powerHass.states['climate.smart_heating'].attributes, power_mode: 'normal', power_back_at: inH(30) } } } };
+  pc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  pc.hass = gridHass;
+  if (!pc.shadowRoot.innerHTML.includes('Powered by the grid')) throw new Error('grid icon missing');
+  if (!pc.shadowRoot.querySelector('.power-times').textContent.includes('On ')) throw new Error('power back time missing');
   const pe = document.createElement('smart-heating-card-editor');
   document.body.appendChild(pe);
   pe.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
@@ -340,12 +351,14 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   pe._open.connection = true; pe.render();
   const ta = pe.shadowRoot.querySelector('textarea[data-power="inverter_template"]');
   if (!ta || ta.value !== '{{ 1 > 0 }}') throw new Error('inverter template field missing');
+  const pickers = [...pe.shadowRoot.querySelectorAll('[data-power-picker]')].map(p => p.dataset.powerPicker).join(',');
+  if (pickers !== 'outage_entity,power_back_entity') throw new Error('editor pickers: ' + pickers);
   const before = calls.length;
   powerHass.callService = (...args) => { calls.push(args); return Promise.resolve(); };
   pe.hass = powerHass;
   pe.shadowRoot.querySelector('[data-power-save]').click();
   const last = calls[calls.length - 1];
-  if (calls.length !== before + 1 || last[1] !== 'set_power_outage' || last[2].inverter_template !== '{{ 1 > 0 }}') throw new Error('power settings not saved');
+  if (calls.length !== before + 1 || last[1] !== 'set_power_outage' || last[2].inverter_template !== '{{ 1 > 0 }}' || 'outage_now_entity' in last[2]) throw new Error('power settings not saved');
   if (pe.config.outage_pre_off_min !== undefined) throw new Error('power settings leaked into the card config');
 }
 

@@ -12,6 +12,7 @@ def _data(hass):
 
 async def _press(hass, eid, state):
     """Device button: the relay reports a new state that Smart Heating did not send."""
+    await hass.async_block_till_done()  # let earlier relay events reach Smart Heating first
     d = _data(hass)
     d._switch_1_cmd_time = 0.0  # outside the echo window of our last command
     hass.states.async_set(eid, state)
@@ -35,38 +36,52 @@ async def test_button_off_while_heating_stays_off(hass: HomeAssistant):
     assert hass.states.get("switch.relay1").state == "on"
 
 
-async def test_button_on_while_warm_stays_on(hass: HomeAssistant):
-    mock_restore_cache(hass, [State(CL, "heat", {"temperature": 22.5})])
-    e, r = await setup(hass, room="23.5")
+async def test_button_on_hands_over_to_thermostat(hass: HomeAssistant):
+    # card button off, relay off; room 22.8 is below the off threshold 23.0
+    mock_restore_cache(hass, [State(CL, "heat", {"temperature": 22.5, "contact_1_enabled": False})])
+    e, r = await setup(hass, room="22.8")
     assert hass.states.get("switch.relay1").state == "off"
     r.calls.clear()
     await _press(hass, "switch.relay1", "on")
-    # a later sensor update must not take it back
-    hass.states.async_set("sensor.room", "23.7"); await hass.async_block_till_done()
     a = hass.states.get(CL).attributes
-    print("\nBUTTON_ON", r.calls, a.get("contact_1_enabled"), a.get("contact_1_manual"))
-    assert r.calls == []
+    print("\nBUTTON_ON", r.calls, a.get("contact_1_enabled"))
+    assert r.calls == [] and hass.states.get("switch.relay1").state == "on"
+    assert a.get("contact_1_enabled") is True and a.get("contact_1_effective") is True
+    # from now on the thermostat decides: warm enough -> off, button stays on
+    hass.states.async_set("sensor.room", "23.1"); await hass.async_block_till_done()
+    assert hass.states.get("switch.relay1").state == "off"
+    assert hass.states.get(CL).attributes.get("contact_1_enabled") is True
+    # cold again -> on by itself
+    hass.states.async_set("sensor.room", "21.9"); await hass.async_block_till_done()
     assert hass.states.get("switch.relay1").state == "on"
-    assert a.get("contact_1_enabled") is True and a.get("contact_1_manual") is True
-    # second press switches it off again
+    # pressed on the device while on: off and the card button off
     await _press(hass, "switch.relay1", "off")
-    assert r.calls == [] and hass.states.get("switch.relay1").state == "off"
+    assert hass.states.get("switch.relay1").state == "off"
     assert hass.states.get(CL).attributes.get("contact_1_enabled") is False
 
 
-async def test_button_on_with_contact_1_disabled(hass: HomeAssistant):
+async def test_button_on_in_warm_room_follows_thermostat(hass: HomeAssistant):
     mock_restore_cache(hass, [State(CL, "heat", {"temperature": 22.5, "contact_1_enabled": False})])
+    e, r = await setup(hass, room="23.5")
+    r.calls.clear()
+    await _press(hass, "switch.relay1", "on")
+    assert ("turn_off", "switch.relay1") in r.calls
+    assert hass.states.get(CL).attributes.get("contact_1_enabled") is True
+
+
+async def test_button_on_with_climate_off(hass: HomeAssistant):
+    mock_restore_cache(hass, [State(CL, "off", {"temperature": 22.5})])
     e, r = await setup(hass, room="20.0")
     assert hass.states.get("switch.relay1").state == "off"
     r.calls.clear()
     await _press(hass, "switch.relay1", "on")
     assert r.calls == [] and hass.states.get("switch.relay1").state == "on"
+    assert hass.states.get(CL).state == "heat"
     assert hass.states.get(CL).attributes.get("contact_1_enabled") is True
-    # card climate off takes over: relay off, manual cleared
+    # card climate off takes over: relay off
     await hass.services.async_call("climate", "set_hvac_mode", {"entity_id": CL, "hvac_mode": "off"}, blocking=True)
     await hass.async_block_till_done()
     assert hass.states.get("switch.relay1").state == "off"
-    assert hass.states.get(CL).attributes.get("contact_1_manual") is False
 
 
 async def test_own_command_echo_is_not_manual(hass: HomeAssistant):
@@ -76,7 +91,7 @@ async def test_own_command_echo_is_not_manual(hass: HomeAssistant):
     assert hass.states.get("switch.relay1").state == "on"
     # stale "off" report right after our own "on" command
     hass.states.async_set("switch.relay1", "off"); await hass.async_block_till_done()
-    assert d.contact_1_enabled is True and d.manual_on_1 is False
+    assert d.contact_1_enabled is True and hass.states.get("switch.relay1").state == "on"
 
 
 async def test_button_contact_2_mirrors(hass: HomeAssistant):

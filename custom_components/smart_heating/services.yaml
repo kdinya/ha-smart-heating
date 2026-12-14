@@ -207,12 +207,12 @@ set_power_outage:
       selector:
         entity:
           domain: sensor
-    outage_now_entity:
-      name: Outage now entity
-      description: Binary sensor that is on while a scheduled outage is in progress (used when no inverter template is set).
+    power_back_entity:
+      name: Power back entity
+      description: Timestamp sensor with the time the power comes back (shown on the card).
       selector:
         entity:
-          domain: binary_sensor
+          domain: sensor
     outage_pre_off_min:
       name: Minutes before the outage
       description: Turn contacts 1 and 2 off this many minutes before the outage.
