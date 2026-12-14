@@ -121,7 +121,17 @@ class VersionTests(unittest.TestCase):
     def test_card_resource_url_carries_version_and_build(self):
         init = (COMPONENT / "__init__.py").read_text()
         self.assertIn("?v={CARD_VERSION}&build={CARD_BUILD}", init)
-        self.assertNotIn("add_extra_js_url", init)
+        # One URL for the resource and the boot preload, so the browser loads the module once.
+        self.assertEqual(init.count("?v={CARD_VERSION}&build={CARD_BUILD}"), 1)
+        self.assertEqual(init.count("add_extra_js_url(hass,"), 1)
+
+
+    def test_card_is_preloaded_with_the_resource_url(self):
+        """The frontend loads the card at boot, from the same URL as the Lovelace resource."""
+        init = (COMPONENT / "__init__.py").read_text()
+        self.assertIn("add_extra_js_url(hass, _card_url())", init)
+        self.assertIn("url = _card_url()", init)
+        self.assertIn("frontend", manifest()["dependencies"])
 
 
 class CardContractTests(unittest.TestCase):
