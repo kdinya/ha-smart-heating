@@ -1,4 +1,4 @@
-/* Smart Heating Card 1.0.5 — reference-matched 3D boiler controller */
+/* Smart Heating Card 1.0.9 — reference-matched 3D boiler controller */
 const SH_VERSION = '1.0.9';
 const SH_7SEGMENT_BASE64 = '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';
 
@@ -161,7 +161,15 @@ class SmartHeatingCard extends HTMLElement {
   static getConfigElement(){return document.createElement('smart-heating-card-editor');}
   static getStubConfig(hass){const entity=Object.keys(hass?.states||{}).find(id=>id.startsWith('climate.'))||'';return {type:'custom:smart-heating-card',entity};}
   setConfig(config){if(!config||!config.entity)throw new Error('Smart Heating: вкажіть climate-ентіті / define a climate entity');this.config={...config};this._menuOpen=Boolean(this._menuOpen);this._visualContact1=this._visualContact1??Boolean(SH_READ_STORE('visual_contact_1',true));this._visualContact2=this._visualContact2??Boolean(SH_READ_STORE('visual_contact_2',false));this._menuTab=this._menuTab||'';if(!this.shadowRoot)this.attachShadow({mode:'open'});this.render();}
-  set hass(value){const previous=this._hass;this._hass=value;if(this._shouldRender(previous,value)){this.render();}}
+  /* Stage 3.11: a burst of hass updates (climate + switch + sensors) is drawn once per frame. */
+  set hass(value){const previous=this._hass;this._hass=value;if(!this._shouldRender(previous,value))return;if(!this._hasRenderedOnce||typeof requestAnimationFrame!=='function'){this.render();return;}if(this._renderFrame)return;this._renderFrame=requestAnimationFrame(()=>{this._renderFrame=null;this.render();});}
+  _flushRender(){if(this._renderFrame){cancelAnimationFrame(this._renderFrame);this._renderFrame=null;this.render();}}
+  /* Stage 3.1: write the DOM only when the markup changed; keep the parsed base stylesheet when only the content changed. */
+  _setRootHtml(html){const root=this.shadowRoot;if(html===this._lastHtml&&root.firstChild)return false;
+    const cut=html.startsWith('<style>')?html.indexOf('</style>'):-1;const css=cut>0?html.slice(0,cut+8):'';const styleEl=root.firstElementChild;
+    if(css&&css===this._lastCss&&styleEl&&styleEl.tagName==='STYLE'&&styleEl.hasAttribute('data-sh-base')){while(styleEl.nextSibling)styleEl.nextSibling.remove();const t=document.createElement('template');t.innerHTML=html.slice(css.length);root.appendChild(t.content);}
+    else{root.innerHTML=html;root.firstElementChild?.setAttribute('data-sh-base','');}
+    this._lastCss=css;this._lastHtml=html;return true;}
   get hass(){return this._hass;}
   _startClock(){
     if(this._clockTimer)return;
@@ -179,6 +187,7 @@ class SmartHeatingCard extends HTMLElement {
       this._startClock();
     }
     this._onVisibilityChange=()=>{
+      this._syncPaused();
       if(typeof document!=='undefined'&&!document.hidden){
         this._startClock();
         if(this._pendingRender){
@@ -196,6 +205,7 @@ class SmartHeatingCard extends HTMLElement {
       this._observer=new IntersectionObserver((entries)=>{
         for(const entry of entries){
           this._isLowVisibility=entry.intersectionRatio<0.1;
+          this._syncPaused();
           if(!this._isLowVisibility){
             this._startClock();
             if(this._pendingRender){
@@ -210,8 +220,11 @@ class SmartHeatingCard extends HTMLElement {
       this._observer.observe(this);
     }catch(e){}
   }
+  /* Stage 3.5: CSS animations (flame, dots, alerts) stop while the card is not visible. */
+  _syncPaused(){const hidden=(typeof document!=='undefined'&&document.hidden)||Boolean(this._isLowVisibility);this.classList.toggle('sh-paused',hidden);}
   disconnectedCallback(){
     this._stopClock();
+    if(this._renderFrame){cancelAnimationFrame(this._renderFrame);this._renderFrame=null;}
     if(this._onVisibilityChange&&typeof document!=='undefined'){
       document.removeEventListener('visibilitychange',this._onVisibilityChange);
       this._onVisibilityChange=null;
@@ -221,7 +234,10 @@ class SmartHeatingCard extends HTMLElement {
   getCardSize(){return 9;}
   /* Re-render only when a watched entity actually changed: `hass` is replaced on every state update in HA. */
   _watchedEntities(){return [this.config?.entity,this.config?.switch_1,this._hass?.states?.[this.config?.entity]?.attributes?.switch_1,this.config?.switch_2,this._hass?.states?.[this.config?.entity]?.attributes?.switch_2,this.config?.weather,this.config?.humidity,this.config?.outdoor_temperature,this.config?.wind,this.config?.precipitation,this.config?.signal_entity,this._signalAuto?.id].filter(Boolean);}
-  _shouldRender(previous,next){if(!previous||!next||!this.config)return true;return this._watchedEntities().some(id=>previous.states?.[id]!==next.states?.[id]);}
+  /* Stage 3.3: the climate entity re-renders on any change; for the other entities only what the card shows counts
+     (a Zigbee relay or sensor also reports linkquality, voltage etc. without a visible change). */
+  _shownFields(id){if(id===this.config?.weather)return ['temperature','wind_speed','wind_speed_unit','precipitation'];if(id===this.config?.wind)return ['unit_of_measurement'];if(id===this.config?.signal_entity||id===this._signalAuto?.id)return ['unit_of_measurement'];return [];}
+  _shouldRender(previous,next){if(!previous||!next||!this.config)return true;const climate=this.config.entity;return this._watchedEntities().some(id=>{const a=previous.states?.[id],b=next.states?.[id];if(a===b)return false;if(id===climate||!a||!b)return true;if(a.state!==b.state)return true;return this._shownFields(id).some(k=>a.attributes?.[k]!==b.attributes?.[k]);});}
   _tickClock(){if(!this.shadowRoot||(typeof document!=='undefined'&&document.hidden))return;const lang=this._language(),locale=SH_DICT[lang]?.locale||'uk-UA',now=new Date();const date=this.shadowRoot.querySelector('.clock .date'),time=this.shadowRoot.querySelector('.clock-time');if(date)date.textContent=now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase();if(time)time.textContent=now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});}
   _language(){const saved=SH_READ_STORE(SH_LANG_KEY);if(saved)return saved;
     if(this.config?.language)return this.config.language;
@@ -434,12 +450,6 @@ class SmartHeatingCard extends HTMLElement {
     const relayTimeoutVal = a.relay_timeout !== undefined ? Number(a.relay_timeout) : this._getRelayTimeout();
     const currentMinTarget = a.min_target_temperature !== undefined ? Number(a.min_target_temperature) : this._getMinTarget(),
       currentMaxTarget = a.max_target_temperature !== undefined ? Number(a.max_target_temperature) : this._getMaxTarget();
-    if (a.min_target_temperature !== undefined && Number.isFinite(Number(a.min_target_temperature))) {
-      SH_WRITE_STORE(SH_MIN_TARGET_KEY, String(a.min_target_temperature));
-    }
-    if (a.max_target_temperature !== undefined && Number.isFinite(Number(a.max_target_temperature))) {
-      SH_WRITE_STORE(SH_MAX_TARGET_KEY, String(a.max_target_temperature));
-    }
     const relayMismatch = Boolean(a.relay_mismatch);
     const localAlert=(n)=>{const code=a[`contact_${n}_alert_code`];const id=a[`contact_${n}_alert_entity`]||'';if(!code)return a[`contact_${n}_alert`]||null;if(code==='unavailable'){const st=a[`contact_${n}_alert_state`];return tr('alert_unavailable').replace('{n}',n).replace('{id}',id).replace('{state}',st||tr('alert_state_missing'));}if(code==='mismatch'){return tr('alert_mismatch').replace('{id}',id).replace('{timeout}',a.relay_timeout??'');}return a[`contact_${n}_alert`]||null;};
     const alert1 = localAlert(1);
@@ -465,8 +475,9 @@ class SmartHeatingCard extends HTMLElement {
     const powerTimes=nextOff?tr('power_off_at')+' '+fmtPower(offMs):onMs!==null?tr('power_on_at')+' '+fmtPower(onMs):'';
     const powerLine=powerTimes?`<div class="power-times" style="position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:calc(2px / (var(--climate-s,1) * var(--room-s,1)));white-space:nowrap;font:400 calc(5px / (var(--climate-s,1) * var(--room-s,1)))/1.2 Arial,Helvetica,sans-serif;letter-spacing:.3px;color:#94a3b8;text-shadow:0 1px 3px #000">${this.safe(powerTimes)}</div>`:'';
     const now=new Date();const date=now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase(),time=now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});
-    this.shadowRoot.innerHTML=`<style>
+    if(!this._setRootHtml(`<style>
       :host{display:block;width:100%;max-width:100%;overflow:visible;color:#eef2f8;font-family:Arial,Helvetica,sans-serif;--orange:#ff9418;--silver:#d8dee6;--muted:#b7c1cf}
+      :host(.sh-paused) *,:host(.sh-paused) *::before,:host(.sh-paused) *::after{animation-play-state:paused!important}
       ha-card{container-type:size;position:relative;display:block;width:100%;max-width:100%;aspect-ratio:var(--card-ratio,1.5);box-sizing:border-box;padding:0;overflow:hidden;border-radius:var(--card-radius,27px);border:1px solid #52606b;background:linear-gradient(145deg,#172027 0%,#080e12 42%,#121b21 100%);box-shadow:0 20px 45px #000d,inset 0 1px #ffffff40,inset 0 -4px 14px #000;}
       .device{box-sizing:border-box;position:absolute;inset:0;width:100%;height:100%;min-height:0;display:flex;flex-direction:column;padding:clamp(7px,1.15cqw,17px) clamp(7px,1.15cqw,17px) clamp(6px,.9cqw,13px);border-radius:var(--card-radius,27px);background:linear-gradient(150deg,#243139 0%,#10181d 17%,#080d11 72%,#1a242b 100%);box-shadow:inset 0 0 0 2px #060a0d,inset 0 0 0 4px #ffffff0b,inset 0 0 20px #000;}
       .screen{box-sizing:border-box;width:100%;min-width:0;flex:1 1 auto;min-height:0;aspect-ratio:var(--screen-ratio,1.9);margin-left:auto;margin-right:auto;position:relative;padding:clamp(8px,1.55cqw,22px) clamp(9px,1.7cqw,24px) clamp(7px,1.35cqw,19px);border:1px solid #65717b;border-radius:var(--screen-radius,clamp(9px,1.35cqw,19px));background:radial-gradient(ellipse at 50% 45%,#172329 0%,#0d151a 54%,#080e12 100%);box-shadow:inset 0 0 28px #000c,0 1px #ffffff2b,0 0 0 5px #0a1014,0 0 0 6px #34414a;overflow:hidden}.screen:before{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(120deg,#fff1,transparent 18%,transparent 78%,#0007)}
@@ -784,7 +795,7 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
 </div>
 <button class="sh-reset-btn" data-reset-labels type="button">${tr('reset_labels')}</button>
 </div>`:''}</div>
-</div></section></div>`:''}`;
+</div></section></div>`:''}`)){this._hasRenderedOnce=true;return;}
     const root=this.shadowRoot;
     const closeMenu=()=>{this._menuOpen=false;this.render()};
     
@@ -1226,6 +1237,7 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
       });
     }
     root.querySelectorAll('.adjust button').forEach(b=>b.addEventListener('click',()=>{
+      const a=this.state(this.config.entity)?.attributes||{};const target=a.temperature;
       const current=Number(target);if(!Number.isFinite(current))return;
       const step=(this._tempStep()??Number(a.target_temp_step))||Math.abs(Number(b.dataset.delta))||.5;
       const min=Number.isFinite(Number(a.min_temp))?Number(a.min_temp):this._getMinTarget(),max=Number.isFinite(Number(a.max_temp))?Number(a.max_temp):this._getMaxTarget();
@@ -1260,6 +1272,12 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
     this._statsRequested = dateStr;
     const n = new Date(), todayStr = `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
     this._statsCache = this._statsCache || {};
+    /* Stage 3.12: today's history is refreshed at most once a minute. */
+    if (dateStr === todayStr && this._statsToday && this._statsToday.date === dateStr && Date.now() - this._statsToday.at < 60000) {
+      this._statsHistory = this._statsToday.res;
+      this.render();
+      return;
+    }
     if (dateStr !== todayStr && this._statsCache[dateStr]) {
       this._statsHistory = this._statsCache[dateStr];
       this.render();
@@ -1269,19 +1287,17 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
       const parts = dateStr.split('-');
       const start = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 0, 0, 0);
       const end = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 23, 59, 59, 999);
-      const entities = [];
-      if (this.config?.entity) entities.push(this.config.entity);
-      if (this._contact1EntityId()) entities.push(this._contact1EntityId());
-      if (!entities.length) return;
-      const res = await this._hass.callWS({
-        type: 'history/history_during_period',
-        start_time: start.toISOString(),
-        end_time: end.toISOString(),
-        entity_ids: entities,
-        minimal_response: false,
-        no_attributes: false
-      });
+      const climateId = this.config?.entity, relayId = this._contact1EntityId();
+      if (!climateId && !relayId) return;
+      const period = { type: 'history/history_during_period', start_time: start.toISOString(), end_time: end.toISOString() };
+      /* Stage 3.7: the chart needs the climate attributes (room/target temperature); the relay only needs its on/off states. */
+      const [climateRes, relayRes] = await Promise.all([
+        climateId ? this._hass.callWS({ ...period, entity_ids: [climateId], minimal_response: false, no_attributes: false }) : {},
+        relayId && relayId !== climateId ? this._hass.callWS({ ...period, entity_ids: [relayId], minimal_response: true, no_attributes: true }) : {},
+      ]);
+      const res = { ...(climateRes || {}), ...(relayRes || {}) };
       if (this._statsRequested !== dateStr) return;
+      if (dateStr === todayStr) this._statsToday = { date: dateStr, at: Date.now(), res };
       if (dateStr !== todayStr) {
         const keys = Object.keys(this._statsCache);
         if (keys.length >= 7) delete this._statsCache[keys[0]];
@@ -1496,7 +1512,12 @@ const SH_EDITOR_EN = {
   'Сенсор часу увімкнення світла': 'Power back time sensor', 'Вимкнути котел за, хв': 'Turn boiler off before, min',
   'Увімкнути, якщо відключення не сталося, через, хв': 'Resume if no outage after, min',
   'Шаблон «живлення від інвертора» (true = інвертор)': 'Inverter template (true = on inverter)', 'Зберегти': 'Save', 'Збережено': 'Saved',
-  'Режим живлення': 'Power mode'};
+  'Режим живлення': 'Power mode',
+  'Керувати котлом за графіком відключень': 'Control the boiler by the outage schedule',
+  'Прогрів перед відключенням': 'Pre-heat before the outage',
+  'Перевірити температуру за, хв до відключення': 'Check the temperature before the outage, min',
+  'Увімкнути, якщо нижче цільової на, °C': 'Turn on if below the target by, °C',
+  'Перевірка прогріву має бути раніше, ніж вимкнення котла': 'The pre-heat check must be earlier than the boiler turn-off'};
 class SmartHeatingCardEditor extends HTMLElement {
   setConfig(config){this.config={...config};if(this._dragging)return;if(!this._open)this._open=this._restoreOpen();this.render()}
   set hass(hass){const prev=this._hass;this._hass=hass;if(this._dragging)return;const ent=this.config?.entity;if(!prev||!ent||prev.states?.[ent]!==hass?.states?.[ent])this.render()}
@@ -1530,17 +1551,25 @@ class SmartHeatingCardEditor extends HTMLElement {
   _element(title,prefix){return this._block(title,this._place(prefix))}
   /* Stage 5 settings live in the integration (Store), not in the card config. */
   _powerBlock(a){
-    const d=this._powerDraft||(this._powerDraft={outage_entity:a.outage_entity||'',power_back_entity:a.power_back_entity||'',outage_pre_off_min:a.outage_pre_off_min??10,outage_resume_min:a.outage_resume_min??15,inverter_template:a.inverter_template||''});
+    const d=this._powerDraft||(this._powerDraft={outage_entity:a.outage_entity||'',power_back_entity:a.power_back_entity||'',outage_pre_off_min:a.outage_pre_off_min??10,outage_resume_min:a.outage_resume_min??15,inverter_template:a.inverter_template||'',outage_control_enabled:a.outage_control_enabled!==false,preheat_enabled:a.preheat_enabled===true,preheat_lead_min:a.preheat_lead_min??20,preheat_delta:a.preheat_delta??0.1});
     const esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-    const num=(label,key)=>`<div class="field"><label>${this._ui(label)}</label><input data-power="${key}" type="number" min="0" max="240" step="1" value="${esc(d[key])}"></div>`;
+    const num=(label,key,min=0,max=240,step=1)=>`<div class="field"><label>${this._ui(label)}</label><input data-power="${key}" type="number" min="${min}" max="${max}" step="${step}" value="${esc(d[key])}"></div>`;
+    const sw=(label,key)=>{const on=Boolean(d[key]);return `<div class="field switch-row"><label>${this._ui(label)}</label><button type="button" class="toggle ${on?'on':''}" data-power-toggle="${key}" role="switch" aria-checked="${on}"><span></span><b>${on?this._ui('Увімкнено'):this._ui('Вимкнено')}</b></button></div>`};
     const mode=a.power_mode||'normal';
+    /* Pre-heat exists only while the schedule control is on. */
+    const preheatInvalid=d.outage_control_enabled&&d.preheat_enabled&&!(Number(d.preheat_lead_min)>Number(d.outage_pre_off_min));
+    const schedule=sw('Керувати котлом за графіком відключень','outage_control_enabled')
+      +(d.outage_control_enabled?num('Вимкнути котел за, хв','outage_pre_off_min')+num('Увімкнути, якщо відключення не сталося, через, хв','outage_resume_min')
+        +sw('Прогрів перед відключенням','preheat_enabled')
+        +(d.preheat_enabled?num('Перевірити температуру за, хв до відключення','preheat_lead_min',1)+num('Увімкнути, якщо нижче цільової на, °C','preheat_delta',0.1,5,0.1)
+          +(preheatInvalid?`<div class="field"><label style="color:#ef4444" data-preheat-error="1">${this._ui('Перевірка прогріву має бути раніше, ніж вимкнення котла')}</label></div>`:''):''):'');
     return `<div class="element"><b>${this._ui('Відключення світла та інвертор')}</b>`
       +`<div class="field"><label>${this._ui('Сенсор часу наступного відключення')}</label><ha-entity-picker data-power-picker="outage_entity"></ha-entity-picker></div>`
       +`<div class="field"><label>${this._ui('Сенсор часу увімкнення світла')}</label><ha-entity-picker data-power-picker="power_back_entity"></ha-entity-picker></div>`
-      +num('Вимкнути котел за, хв','outage_pre_off_min')+num('Увімкнути, якщо відключення не сталося, через, хв','outage_resume_min')
+      +schedule
       +`<div class="field"><label>${this._ui('Шаблон «живлення від інвертора» (true = інвертор)')}</label><textarea data-power="inverter_template" rows="2" style="width:100%;box-sizing:border-box;background:#0b1216;color:#e2e8f0;border:1px solid #ffffff22;border-radius:8px;padding:6px;font:11px monospace" placeholder="{{ states('sensor.grid_voltage') | float(0) > 230 }}">${esc(d.inverter_template)}</textarea></div>`
       +`<div class="field"><label>${this._ui('Режим живлення')}: <b>${esc(mode)}</b>${a.power_template_error?` — <span style="color:#ef4444">${esc(a.power_template_error)}</span>`:''}</label></div>`
-      +`<div class="choices"><button type="button" data-power-save="1">${this._ui(this._powerSaved?'Збережено':'Зберегти')}</button></div></div>`;
+      +`<div class="choices"><button type="button" data-power-save="1"${preheatInvalid?' disabled style="opacity:.4;cursor:not-allowed"':''}>${this._ui(this._powerSaved?'Збережено':'Зберегти')}</button></div></div>`;
   }
   _hasAnyContact(){const c=this._hass?.states?.[this.config?.entity];const a=c?.attributes||{};return Boolean(a.switch_1||this.config?.switch_1||a.switch_2||this.config?.switch_2);}
   _section(id,icon,title,body,disabled=false){const isOpen=!disabled&&Boolean(this._open[id]);return `<section class="accordion ${isOpen?'open':''} ${disabled?'disabled':''}"><button class="section-head" data-section="${id}" ${disabled?'disabled style="opacity:0.4;cursor:not-allowed;"':''}><span class="section-icon">${icon}</span><span class="section-title">${this._ui(title)}${disabled?` (${this._ui('неактивно')})`:''}</span><span class="section-arrow">${disabled?'—':(isOpen?'▲':'▼')}</span></button>${isOpen?`<div class="section-body">${body}</div>`:''}</section>`}
@@ -1608,8 +1637,11 @@ class SmartHeatingCardEditor extends HTMLElement {
     root.querySelectorAll('input:not([type=range]):not([data-power])').forEach(el=>el.addEventListener('change',()=>this._set(el.id,el.value)));
     root.querySelectorAll('[data-power-picker]').forEach(p=>{const key=p.dataset.powerPicker;p.hass=this._hass;p.value=this._powerDraft?.[key]||'';p.includeDomains=['sensor'];p.addEventListener('value-changed',e=>{this._powerDraft[key]=e.detail.value||'';this._powerSaved=false})});
     root.querySelectorAll('[data-power]').forEach(el=>el.addEventListener('input',()=>{this._powerDraft[el.dataset.power]=el.value;this._powerSaved=false}));
-    root.querySelectorAll('[data-power-save]').forEach(b=>b.addEventListener('click',()=>{if(!this.config.entity||!this._powerDraft)return;const d=this._powerDraft;
-      this._hass.callService('smart_heating','set_power_outage',{entity_id:this.config.entity,outage_entity:d.outage_entity||'',power_back_entity:d.power_back_entity||'',outage_pre_off_min:Number(d.outage_pre_off_min)||0,outage_resume_min:Number(d.outage_resume_min)||0,inverter_template:d.inverter_template||''}).then(()=>{this._powerSaved=true;b.textContent=this._ui('Збережено')});}));
+    root.querySelectorAll('input[data-power]').forEach(el=>el.addEventListener('change',()=>{if(['outage_pre_off_min','preheat_lead_min'].includes(el.dataset.power))this.render()}));
+    root.querySelectorAll('[data-power-toggle]').forEach(b=>b.addEventListener('click',()=>{const k=b.dataset.powerToggle;this._powerDraft[k]=!this._powerDraft[k];this._powerSaved=false;this.render()}));
+    root.querySelectorAll('[data-power-save]').forEach(b=>b.addEventListener('click',()=>{if(!this.config.entity||!this._powerDraft||b.disabled)return;const d=this._powerDraft;
+      if(d.outage_control_enabled&&d.preheat_enabled&&!(Number(d.preheat_lead_min)>Number(d.outage_pre_off_min))){this.render();return;}
+      this._hass.callService('smart_heating','set_power_outage',{entity_id:this.config.entity,outage_entity:d.outage_entity||'',power_back_entity:d.power_back_entity||'',outage_pre_off_min:Number(d.outage_pre_off_min)||0,outage_resume_min:Number(d.outage_resume_min)||0,inverter_template:d.inverter_template||'',outage_control_enabled:Boolean(d.outage_control_enabled),preheat_enabled:Boolean(d.preheat_enabled),preheat_lead_min:Number(d.preheat_lead_min)||20,preheat_delta:Number(d.preheat_delta)||0.1}).then(()=>{this._powerSaved=true;b.textContent=this._ui('Збережено')});}));
     root.querySelectorAll('input[type=range]').forEach(el=>{
       const commit=()=>{const min=Number(el.min),max=Number(el.max),step=Number(el.step)||1,raw=Number(el.value);let value=Number.isFinite(raw)?Math.max(min,Math.min(max,raw)):min;value=Number((Math.round((value-min)/step)*step+min).toFixed(6));el.value=String(value);this._set(el.id,value);this._update(el)};
       el.addEventListener('pointerdown',event=>{this._dragging=true;el.setPointerCapture?.(event.pointerId)});

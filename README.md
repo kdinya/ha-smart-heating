@@ -13,7 +13,7 @@
 - Автоматичне керування перемикачем 1 за гістерезісом.
 - Сутність `climate` для котла та сутності `number` для цільової температури й гістерезісу.
 - Українські назви та адаптивна Lovelace-картка.
-- **JavaScript-картка автоматично копіюється в `/config/www` і додається в Lovelace Resources**.
+- **JavaScript-картка подається самою інтеграцією за адресою `/hacsfiles/ha-smart-heating/smart-heating-card.js` і сама додається в ресурси Lovelace** (нічого не копіюється в `/config/www`).
 
 ## HACS
 
@@ -27,19 +27,22 @@
 
 Під час запуску інтеграція автоматично:
 
-1. подає `www/smart-heating-card.js` через єдиний HACS-style endpoint;
-2. після запуску Home Assistant створює або оновлює ресурс типу `JavaScript module`;
-3. використовує стандартну адресу `/hacsfiles/ha-smart-heating/smart-heating-card.js?v=1.0.9&build=reference-dashboard-v109-1`.
+1. подає `www/smart-heating-card.js` за адресою `/hacsfiles/ha-smart-heating/smart-heating-card.js?v=<версія>&build=<build>` (зараз `v=1.0.9`, `build` змінюється при кожній публікації);
+2. завантажує картку в браузер ще до малювання дашборду (`add_extra_js_url`);
+3. у дашбордах у режимі **storage** (звичайний, з UI) створює один ресурс типу `JavaScript module` — маленький завантажувач (`data:text/javascript,...`), який підтягує файл картки з адреси вище й повторює спробу, поки Home Assistant ще стартує.
 
-Цей репозиторій подає картку через canonical HACS-style endpoint `/hacsfiles/ha-smart-heating/smart-heating-card.js`; картка не копіюється в `/config/www` і не реєструється через `/local`.
+Картка не копіюється в `/config/www` і не реєструється через `/local`. Додавати ресурс вручну не потрібно. Після оновлення через HACS виконайте **повний перезапуск Home Assistant**, а потім оновіть браузер через `Ctrl+F5`.
 
-Додавати ресурс вручну не потрібно. Після оновлення через HACS виконайте **повний перезапуск Home Assistant**, а потім оновіть браузер через `Ctrl+F5`. У розділі `Налаштування → Панелі керування → Ресурси` має з'явитися:
+Старі ресурси Smart Heating (`/local/...`, `/api/...`, `/hacsfiles/...`, дублікати) інтеграція знаходить за назвою файлу `smart-heating-card.js`, лишає один і видаляє решту.
 
-```text
-/hacsfiles/ha-smart-heating/smart-heating-card.js?v=1.0.9&build=reference-dashboard-v109-1
+**Дашборд у режимі YAML.** Тут Home Assistant не дає інтеграціям змінювати ресурси, тому приберіть старі записи `/local/smart-heating-card.js` і дублікати з `resources:` вручну та додайте один:
+
+```yaml
+lovelace:
+  resources:
+    - url: /hacsfiles/ha-smart-heating/smart-heating-card.js
+      type: module
 ```
-
-Якщо раніше були додані старі ресурси `/api/...`, `/local/...` або `/hacsfiles/...`, інтеграція автоматично оновить один ресурс до canonical URL і видалить дублікати.
 
 ## Видалення
 
@@ -64,7 +67,7 @@ MIT. Поточна версія: **1.0.9**. Дивіться [CHANGELOG.md](CHA
 
 ## English
 
-Version 1.0.2 introduces a reference-matched industrial dashboard skin while preserving the integration behavior and editor controls.
+Current version: **1.0.9**.
 
 Smart Heating is a local Home Assistant custom integration for hysteresis-based room heating control. It creates a climate entity, target-temperature and hysteresis number entities, optional switch entities, and an adaptive Lovelace card. The integration does not require a cloud account or external Python packages.
 
@@ -74,7 +77,7 @@ Open HACS, choose **Custom repositories**, add `kdinya/ha-smart-heating`, select
 
 ### Manual installation
 
-Copy the `custom_components/smart_heating` directory into your Home Assistant `config/custom_components/` directory. Restart Home Assistant. The integration serves its bundled card through the HACS-style `/hacsfiles/ha-smart-heating/smart-heating-card.js` Lovelace module automatically.
+Copy the `custom_components/smart_heating` directory into your Home Assistant `config/custom_components/` directory. Restart Home Assistant. The integration serves its bundled card at `/hacsfiles/ha-smart-heating/smart-heating-card.js?v=<version>&build=<build>`, preloads it before dashboards are drawn, and in storage-mode dashboards adds one small loader resource (`data:text/javascript,...`) that fetches the card and retries while Home Assistant is still starting. Nothing is copied to `/config/www`. For YAML-mode dashboards add `/hacsfiles/ha-smart-heating/smart-heating-card.js` (type `module`) to `resources:` yourself and remove old `/local/smart-heating-card.js` entries and duplicates.
 
 ### Configuration
 
@@ -103,9 +106,11 @@ The visual editor provides language selection, block position and scale controls
 
 After a HACS update, restart Home Assistant completely. The integration automatically finds old Smart Heating resources by filename, updates one to `/hacsfiles/ha-smart-heating/smart-heating-card.js?v=<version>&build=<build>`, and removes duplicates. The `build` marker changes on every published refresh, which is what forces browsers to refetch the card. If the old card is still displayed, refresh the browser with `Ctrl+F5` or clear the browser cache.
 
-The integration automatically finds old Smart Heating resources by filename, including `/hacsfiles/...`, `/api/...`, and old `/local/...` URLs, updates one to the canonical `/hacsfiles` URL, and deletes duplicates. If the climate entity is unavailable, check the configured room-temperature sensor and its state. If `switch_1` does not respond, verify that the selected entity is a switch and that Home Assistant can call its `turn_on` and `turn_off` services. The optional `switch_2` entity reflects the state of its configured switch and is not part of the automatic hysteresis output. Buttons on the relay itself take priority: contact 1 switched off on the device stays off (contact 1 is disabled), switched on it stays on until you use the contact 1 button or climate on/off on the card. On Home Assistant shutdown contact 1 is switched off before MQTT/Zigbee disconnect; contact 2 is kept as it is by default (configurable in the card editor).
+If the climate entity is unavailable, check the configured room-temperature sensor and its state. If `switch_1` does not respond, verify that the selected entity is a switch and that Home Assistant can call its `turn_on` and `turn_off` services. The optional `switch_2` entity reflects the state of its configured switch and is not part of the automatic hysteresis output. Buttons on the relay itself take priority: contact 1 switched off on the device stays off (contact 1 is disabled), switched on it stays on until you use the contact 1 button or climate on/off on the card. On Home Assistant shutdown contact 1 is switched off before MQTT/Zigbee disconnect; contact 2 is kept as it is by default (configurable in the card editor).
 
 **Power outage and inverter (optional).** In the card editor (Control → Power outage and inverter) choose the sensor with the time of the next outage (for example from the `ukraine_outages` integration), the sensor with the time the power comes back (shown on the card), how many minutes before the outage to turn the boiler off, how many minutes after the planned time to resume if the power did not go off, and an inverter template that is `true` while the house runs on the inverter, e.g. `{{ states('sensor.grid_voltage') | float(0) > 230 }}`. Before the outage and on the inverter contacts 1 and 2 are off and are not switched on automatically; you can still switch them on by hand from the card or the device. When the power is back the boiler follows its normal settings. Only the template decides whether the house runs on the inverter; without it the pause lasts from the minutes before the planned outage until the minutes after it. Above the room temperature the card shows when the power goes off and comes back (with the word "tomorrow" for tomorrow's times); with a template, a grid or inverter icon is shown to the right of the title. A template error keeps the previous state and is shown in the card. Service: `smart_heating.set_power_outage`; attribute `power_mode`: `normal`, `pre_outage`, `inverter`. Example for a smart plug that measures the voltage (above 230 V = inverter): `{% set v = states('sensor.zal_grid_monitor_voltage') %}{{ v | float > 230 if is_number(v) else 'unavailable' }}`.
+
+The schedule part can be switched off with **Control the boiler by the outage schedule**: then the outage sensor is ignored (no pause before the outage, no pre-heat), while the inverter template keeps working. **Pre-heat before the outage** (off by default, needs the schedule switch on): at the chosen number of minutes before the outage (it must be earlier than the turn-off time) the card checks the room once; if it is at least the chosen delta (from 0.1 °C) below the target, the boiler is turned on and runs until the turn-off hysteresis is reached or the scheduled turn-off comes. Example: outage at 22:00, turn off 10 minutes before, pre-heat 20 minutes before with delta 0.1 → at 21:40 the boiler turns on if the room is 0.1 °C or more below the target, and at 21:50 it is turned off. Attributes: `outage_control_enabled`, `preheat_enabled`, `preheat_lead_min`, `preheat_delta`, `power_preheat_at`; `power_mode` is `preheat` during the window.
 
 ### Development
 
@@ -170,4 +175,4 @@ entity: climate.ваша_сутність_smart_heating
 
 **Відключення світла та інвертор (необов’язково).** У редакторі картки (Керування → Відключення світла та інвертор) виберіть сенсор часу наступного відключення (наприклад, з інтеграції `ukraine_outages`), сенсор часу увімкнення світла (показується на картці), за скільки хвилин до відключення вимкнути котел, через скільки хвилин після запланованого часу ввімкнути, якщо світло не вимкнули, і шаблон, що дає `true`, коли будинок живиться від інвертора, наприклад `{{ states('sensor.grid_voltage') | float(0) > 230 }}`. Перед відключенням і на інверторі контакти 1 і 2 вимкнені й автоматично не вмикаються; вручну з картки або пристрою — можна. Коли світло повернулось, котел працює за своїми налаштуваннями. Лише шаблон визначає, чи будинок живиться від інвертора; без шаблону пауза триває від хвилин до запланованого відключення до хвилин після нього. Над поточною температурою картка дрібно показує, коли світло вимкнуть і коли увімкнуть (зі словом «завтра» для завтрашнього часу); якщо шаблон задано, праворуч від заголовка видно значок мережі або інвертора. Помилка шаблону — лишається попередній стан, помилку видно в картці. Сервіс: `smart_heating.set_power_outage`; атрибут `power_mode`: `normal`, `pre_outage`, `inverter`. Приклад для розумної розетки, що міряє напругу (понад 230 В — інвертор): `{% set v = states('sensor.zal_grid_monitor_voltage') %}{{ v | float > 230 if is_number(v) else 'unavailable' }}`.
 
-> Для YAML-режиму Lovelace Home Assistant не має writable resource store для інтеграцій. У такому випадку вручну видаліть старий запис `/local/smart-heating-card.js` з `resources:` у YAML-дашборді та додайте `/hacsfiles/ha-smart-heating/smart-heating-card.js`.
+Керування за графіком можна вимкнути перемикачем **Керувати котлом за графіком відключень**: тоді сенсор відключень не враховується (ні паузи перед відключенням, ні прогріву), а шаблон інвертора працює як і раніше. **Прогрів перед відключенням** (за замовчуванням вимкнений, доступний лише з увімкненим керуванням за графіком): за вибрану кількість хвилин до відключення (раніше, ніж час вимкнення котла) картка один раз перевіряє кімнату; якщо температура нижча за цільову щонайменше на вибрану дельту (від 0,1 °C), котел вмикається і працює, доки не спрацює гістерезис вимкнення або не настане час вимкнення за графіком. Приклад: відключення о 22:00, вимкнення за 10 хв, прогрів за 20 хв з дельтою 0,1 → о 21:40 котел вмикається, якщо в кімнаті на 0,1 °C або більше холодніше за цільову, а о 21:50 вимикається. Атрибути: `outage_control_enabled`, `preheat_enabled`, `preheat_lead_min`, `preheat_delta`, `power_preheat_at`; у вікні прогріву `power_mode` = `preheat`.
