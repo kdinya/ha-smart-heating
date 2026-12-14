@@ -29,14 +29,14 @@
 
 1. подає `www/smart-heating-card.js` через єдиний HACS-style endpoint;
 2. після запуску Home Assistant створює або оновлює ресурс типу `JavaScript module`;
-3. використовує стандартну адресу `/hacsfiles/ha-smart-heating/smart-heating-card.js?v=1.0.2&build=reference-dashboard-v102-canvasfix1`.
+3. використовує стандартну адресу `/hacsfiles/ha-smart-heating/smart-heating-card.js?v=1.0.9&build=reference-dashboard-v109-1`.
 
 Цей репозиторій подає картку через canonical HACS-style endpoint `/hacsfiles/ha-smart-heating/smart-heating-card.js`; картка не копіюється в `/config/www` і не реєструється через `/local`.
 
 Додавати ресурс вручну не потрібно. Після оновлення через HACS виконайте **повний перезапуск Home Assistant**, а потім оновіть браузер через `Ctrl+F5`. У розділі `Налаштування → Панелі керування → Ресурси` має з'явитися:
 
 ```text
-/hacsfiles/ha-smart-heating/smart-heating-card.js?v=1.0.2&build=reference-dashboard-v102-canvasfix1
+/hacsfiles/ha-smart-heating/smart-heating-card.js?v=1.0.9&build=reference-dashboard-v109-1
 ```
 
 Якщо раніше були додані старі ресурси `/api/...`, `/local/...` або `/hacsfiles/...`, інтеграція автоматично оновить один ресурс до canonical URL і видалить дублікати.
@@ -60,7 +60,7 @@ entity: climate.gazovyi_kotel
 
 ## Ліцензія
 
-MIT. Поточна версія: **1.0.2**. Дивіться [CHANGELOG.md](CHANGELOG.md) для історії змін.
+MIT. Поточна версія: **1.0.9**. Дивіться [CHANGELOG.md](CHANGELOG.md) для історії змін.
 
 ## English
 

@@ -14,6 +14,7 @@
 
 3. **Version & Release Policy**:
    - **Default Rule**: Always update the current version in place until the user explicitly commands to create a new version.
+   - **No new version without an explicit command**: never create a new tag/GitHub release on your own. Publish changes into the current version in place (`scripts/publish.sh`, or the same steps through the GitHub API: bump `CARD_BUILD` if JS changed, move the existing `vX.Y.Z` tag to the tip of `main`, refresh the release), so that HACS → Redownload of the same version pulls the latest code and data into Home Assistant.
    - **Version Format**: Follow semantic versioning matching current style (`v1.0.x`).
    - **Version Bumping**: When instructed to create a new version, increment the last digit (patch, e.g., `1.0.8` -> `1.0.9`).
    - For major architectural or feature overhauls, the second digit may be bumped (minor, e.g., `1.1.0`); the AI should proactively suggest this to the user when appropriate.
@@ -29,6 +30,8 @@
    - Never overwrite user configurations or introduce breaking changes without warning.
    - Git commits should be concise, following conventional commit format (`fix:`, `feat:`, `docs:`, `perf:`).
    - Commit author identity: `kdinya <tomchik2@gmail.com>`.
+   - **Merge without asking**: after finishing a change (or an optimization stage), if every check in the validation section passes, merge the branch/PR into `main` immediately and publish in place (see Version & Release Policy) without asking the user. If any check fails, fix it first; never merge failing code. Report to the user what was merged and published.
+   - Work in progress for `OPTIMIZATION.md` stages follows the branch/Draft PR workflow described there; the merge rule above applies when a stage (or a self-contained part of it) is done.
 
 5. **Live Home Assistant Verification**:
    - When analyzing or editing the integration or the card, also inspect the user's live Home Assistant through the Home Assistant connector (MCP).
