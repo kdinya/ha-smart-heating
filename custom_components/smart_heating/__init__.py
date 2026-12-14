@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote
 
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
@@ -21,7 +21,7 @@ PLATFORMS = ["climate", "number", "switch"]
 CARD_PATH = Path(__file__).parent / "www"
 CANONICAL_CARD_URL = "/hacsfiles/ha-smart-heating/smart-heating-card.js"
 CARD_VERSION = "1.0.9"
-CARD_BUILD = "reference-dashboard-v109-5"
+CARD_BUILD = "reference-dashboard-v109-6"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -30,9 +30,28 @@ def _card_url() -> str:
     return f"{CANONICAL_CARD_URL}?v={CARD_VERSION}&build={CARD_BUILD}"
 
 
+def _loader_url() -> str:
+    """Lovelace resource: a tiny inline module that loads the card file and retries.
+
+    While Home Assistant starts, the frontend is served (stage 0) seconds before this
+    integration registers the card file (stage 2). A dashboard opened in that window
+    gets a 404 for the card and shows "Configuration error" until the page is reloaded
+    (home-assistant/frontend#56060). The loader lives in the dashboard resources, so it
+    is there from the first second; it retries the card file until it loads, and HA then
+    rebuilds the card on its own. Only the first attempt uses the plain URL (shared with
+    the boot preload and the browser cache).
+    """
+    js = (
+        "(function l(n){if(customElements.get('smart-heating-card'))return;"
+        f"import(location.origin+'{_card_url()}'+(n?'&retry='+n:''))"
+        ".catch(function(){if(n<400)setTimeout(function(){l(n+1)},n<20?1000:3000)})})(0)"
+    )
+    return "data:text/javascript," + quote(js, safe="/:?=&,'()+.;!")
+
+
 def _is_card_resource_url(url: str) -> bool:
-    """Return true for the card file regardless of its old HACS/API prefix."""
-    return urlsplit(url).path.rstrip("/").endswith("/smart-heating-card.js")
+    """Return true for the card file or its loader, regardless of the old prefix."""
+    return "/smart-heating-card.js" in unquote(url)
 
 
 def _get_target_datas(hass: HomeAssistant, call: Any) -> list[SmartHeatingData]:
@@ -238,7 +257,7 @@ async def async_register_lovelace_resource(hass: HomeAssistant) -> None:
         if _is_card_resource_url(resource["url"])
     ]
     existing = card_resources[0] if card_resources else None
-    url = _card_url()
+    url = _loader_url()
     if existing is None:
         await resources.async_create_item({"res_type": "module", "url": url})
         _LOGGER.info("Registered Smart Heating Lovelace card resource: %s", url)

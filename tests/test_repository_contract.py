@@ -130,7 +130,9 @@ class VersionTests(unittest.TestCase):
         """The frontend loads the card at boot, from the same URL as the Lovelace resource."""
         init = (COMPONENT / "__init__.py").read_text()
         self.assertIn("add_extra_js_url(hass, _card_url())", init)
-        self.assertIn("url = _card_url()", init)
+        # The Lovelace resource is the retrying loader, which imports the same card URL.
+        self.assertIn("url = _loader_url()", init)
+        self.assertIn("import(location.origin+'{_card_url()}'", init)
         self.assertIn("frontend", manifest()["dependencies"])
 
 
