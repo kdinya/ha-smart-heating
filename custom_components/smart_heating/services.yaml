@@ -231,6 +231,35 @@ set_power_outage:
           min: 0
           max: 240
           unit_of_measurement: min
+    outage_control_enabled:
+      name: Control the boiler by the outage schedule
+      description: Turn the boiler off before a scheduled outage and back on if it did not happen. Off = the schedule is only shown on the card.
+      selector:
+        boolean:
+    preheat_enabled:
+      name: Pre-heat before the outage
+      description: Turn the boiler on before the scheduled turn-off if the room is colder than the target by the pre-heat delta. Works only with the outage schedule control.
+      selector:
+        boolean:
+    preheat_lead_min:
+      name: Pre-heat check, minutes before the outage
+      description: When to check the room temperature. Must be more than "Minutes before the outage".
+      example: 20
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: min
+    preheat_delta:
+      name: Pre-heat delta
+      description: Pre-heat starts if the room is at least this much below the target.
+      example: 0.1
+      selector:
+        number:
+          min: 0.1
+          max: 5
+          step: 0.1
+          unit_of_measurement: °C
     inverter_template:
       name: Inverter template
       description: "Template that is true while the house runs on the inverter, e.g. {{ states('sensor.grid_voltage') | float(0) > 230 }}"

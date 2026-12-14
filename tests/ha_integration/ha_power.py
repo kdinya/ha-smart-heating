@@ -186,3 +186,89 @@ async def test_no_settings_no_change(hass: HomeAssistant):
     e, r = await setup(hass, room="20.0")
     a = hass.states.get(CL).attributes
     assert a["power_mode"] == "normal" and hass.states.get("switch.relay1").state == "on"
+
+
+# -- schedule control switch and pre-heat (user request 2026-12-14) ----------
+
+async def _preheat(hass, **kw):
+    settings = {"entity_id": CL, "preheat_enabled": True, "preheat_lead_min": 20, "preheat_delta": 0.1}
+    settings.update(kw)
+    await hass.services.async_call("smart_heating", "set_power_outage", settings, blocking=True)
+    await hass.async_block_till_done()
+
+
+async def test_preheat_runs_until_turn_off_hysteresis(hass: HomeAssistant, freezer):
+    # target 22.5, hysteresis 0.5/0.5: 22.3 is idle, but 0.2 below the target
+    e, r, at = await _start(hass, room="22.3", outage_in_min=40, contact_2=False)
+    await _preheat(hass)
+    assert _relays(hass)[0] == "off" and hass.states.get(CL).attributes["power_mode"] == "normal"
+    await _tick(hass, freezer, 21)  # 19 min before the outage
+    a = hass.states.get(CL).attributes
+    print("\nPREHEAT", a["power_mode"], _relays(hass), a["power_preheat_at"])
+    assert a["power_mode"] == "preheat" and _relays(hass)[0] == "on"
+    hass.states.async_set("sensor.room", "23.0"); await hass.async_block_till_done()
+    assert _relays(hass)[0] == "off"  # turn-off hysteresis reached
+    hass.states.async_set("sensor.room", "22.3"); await hass.async_block_till_done()
+    assert _relays(hass)[0] == "off"  # no second pre-heat, normal hysteresis
+    await _tick(hass, freezer, 10)  # 9 min before: the usual turn-off
+    assert hass.states.get(CL).attributes["power_mode"] == "pre_outage" and _relays(hass)[0] == "off"
+
+
+async def test_preheat_stops_at_scheduled_turn_off(hass: HomeAssistant, freezer):
+    e, r, at = await _start(hass, room="22.3", outage_in_min=40, contact_2=False)
+    await _preheat(hass)
+    await _tick(hass, freezer, 21)
+    assert _relays(hass)[0] == "on"
+    await _tick(hass, freezer, 10)  # still 22.3, turn-off time comes first
+    a = hass.states.get(CL).attributes
+    assert a["power_mode"] == "pre_outage" and _relays(hass)[0] == "off"
+    await _tick(hass, freezer, 26)  # outage did not happen: back to normal, idle at 22.3
+    assert hass.states.get(CL).attributes["power_mode"] == "normal" and _relays(hass)[0] == "off"
+
+
+async def test_preheat_not_needed_when_warm_enough(hass: HomeAssistant, freezer):
+    e, r, at = await _start(hass, room="22.45", outage_in_min=40, contact_2=False)
+    await _preheat(hass)
+    await _tick(hass, freezer, 21)
+    assert hass.states.get(CL).attributes["power_mode"] == "preheat" and _relays(hass)[0] == "off"
+
+
+async def test_preheat_needs_check_before_turn_off(hass: HomeAssistant, freezer):
+    e, r, at = await _start(hass, room="22.3", outage_in_min=40, contact_2=False)
+    await _preheat(hass, preheat_lead_min=10)  # same as outage_pre_off_min: no window
+    a = hass.states.get(CL).attributes
+    assert a["power_preheat_at"] is None
+    await _tick(hass, freezer, 31)
+    assert hass.states.get(CL).attributes["power_mode"] == "pre_outage" and _relays(hass)[0] == "off"
+    assert ("turn_on", "switch.relay1") not in r.calls
+
+
+async def test_schedule_control_off(hass: HomeAssistant, freezer):
+    e, r, at = await _start(hass, room="22.3", outage_in_min=40, contact_2=False)
+    await _preheat(hass, outage_control_enabled=False)
+    a = hass.states.get(CL).attributes
+    assert a["outage_control_enabled"] is False and a["power_outage_at"] is None and a["power_preheat_at"] is None
+    assert a["power_next_outage"]  # still shown on the card
+    await _tick(hass, freezer, 21)
+    assert hass.states.get(CL).attributes["power_mode"] == "normal" and _relays(hass)[0] == "off"
+    hass.states.async_set("sensor.room", "20.0"); await hass.async_block_till_done()
+    await _tick(hass, freezer, 10)  # inside the old turn-off window: keeps heating
+    assert hass.states.get(CL).attributes["power_mode"] == "normal" and _relays(hass)[0] == "on"
+
+
+async def test_schedule_control_off_during_pause_resumes(hass: HomeAssistant, freezer):
+    e, r, at = await _start(hass)
+    await _tick(hass, freezer, 25)
+    assert _relays(hass) == ("off", "off")
+    await hass.services.async_call("smart_heating", "set_power_outage",
+                                   {"entity_id": CL, "outage_control_enabled": False}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(CL).attributes["power_mode"] == "normal" and _relays(hass) == ("on", "on")
+
+
+async def test_schedule_control_off_keeps_inverter(hass: HomeAssistant, freezer):
+    e, r, at = await _start(hass, outage_in_min=600, template=True)
+    await hass.services.async_call("smart_heating", "set_power_outage",
+                                   {"entity_id": CL, "outage_control_enabled": False}, blocking=True)
+    hass.states.async_set(VOLT, "235"); await hass.async_block_till_done()
+    assert hass.states.get(CL).attributes["power_mode"] == "inverter" and _relays(hass) == ("off", "off")

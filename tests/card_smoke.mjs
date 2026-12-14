@@ -367,6 +367,26 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   const last = calls[calls.length - 1];
   if (calls.length !== before + 1 || last[1] !== 'set_power_outage' || last[2].inverter_template !== '{{ 1 > 0 }}' || 'outage_now_entity' in last[2]) throw new Error('power settings not saved');
   if (pe.config.outage_pre_off_min !== undefined) throw new Error('power settings leaked into the card config');
+  if (last[2].outage_control_enabled !== true || last[2].preheat_enabled !== false) throw new Error('schedule switches not saved: ' + JSON.stringify(last[2]));
+  const q = sel => pe.shadowRoot.querySelector(sel);
+  // pre-heat is hidden until it is switched on; switching the schedule control off hides it all
+  if (q('[data-power="preheat_lead_min"]')) throw new Error('pre-heat fields shown while pre-heat is off');
+  q('[data-power-toggle="preheat_enabled"]').click();
+  if (!q('[data-power="preheat_lead_min"]') || !q('[data-power="preheat_delta"]')) throw new Error('pre-heat fields missing');
+  // check time later than the turn-off: error and no save
+  pe._powerDraft.preheat_lead_min = '5'; pe.render();
+  if (!q('[data-preheat-error]') || !q('[data-power-save]').disabled) throw new Error('pre-heat later than turn-off accepted');
+  const n = calls.length; q('[data-power-save]').click();
+  if (calls.length !== n) throw new Error('invalid pre-heat saved');
+  pe._powerDraft.preheat_lead_min = '20'; pe._powerDraft.preheat_delta = '0.1'; pe.render();
+  q('[data-power-save]').click();
+  const ph2 = calls[calls.length - 1][2];
+  if (ph2.preheat_enabled !== true || ph2.preheat_lead_min !== 20 || ph2.preheat_delta !== 0.1) throw new Error('pre-heat not saved: ' + JSON.stringify(ph2));
+  q('[data-power-toggle="outage_control_enabled"]').click();
+  for (const k of ['outage_pre_off_min', 'outage_resume_min', 'preheat_lead_min', 'preheat_delta']) if (q(`[data-power="${k}"]`)) throw new Error(k + ' shown with schedule control off');
+  if (q('[data-power-toggle="preheat_enabled"]')) throw new Error('pre-heat switch shown with schedule control off');
+  q('[data-power-save]').click();
+  if (calls[calls.length - 1][2].outage_control_enabled !== false) throw new Error('schedule control off not saved');
 }
 
 // stage 3: editor sections are unique (the "outdoor temperature" block must not be duplicated)
@@ -404,15 +424,74 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
 
 // stage 3: statistics of a finished day are fetched once
 {
-  let ws = 0;
-  const stHass = { ...hass, callWS: () => { ws++; return Promise.resolve({}); } };
+  let ws = 0; const reqs = [];
+  const stHass = { ...hass, callWS: (m) => { ws++; reqs.push(m); return Promise.resolve({ [m.entity_ids[0]]: [] }); } };
   const sc = document.createElement('smart-heating-card');
   document.body.appendChild(sc);
   sc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
   sc.hass = stHass;
   await sc._fetchHistoryForStats('2026-01-01');
   await sc._fetchHistoryForStats('2026-01-01');
-  if (ws !== 1) throw new Error('past day history fetched ' + ws + ' times');
+  if (ws !== 2) throw new Error('past day history fetched ' + ws + ' requests (want 1 climate + 1 relay)');
+  const relayReq = reqs.find(r => r.entity_ids[0] === 'switch.boiler'), climReq = reqs.find(r => r.entity_ids[0] === 'climate.smart_heating');
+  if (!relayReq || relayReq.no_attributes !== true || relayReq.minimal_response !== true) throw new Error('relay history should be minimal: ' + JSON.stringify(relayReq));
+  if (!climReq || climReq.no_attributes !== false) throw new Error('climate history needs attributes for the chart');
+  if (!('switch.boiler' in sc._statsHistory) || !('climate.smart_heating' in sc._statsHistory)) throw new Error('history results not merged');
+  // stage 3.12: today's history is not fetched again within a minute
+  const n = new Date(), today = `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
+  await sc._fetchHistoryForStats(today); await sc._fetchHistoryForStats(today);
+  if (ws !== 4) throw new Error('today history re-fetched within a minute: ' + ws);
+}
+
+// stage 3.1 / 3.3 / 3.11: unchanged markup is not rebuilt, invisible attribute changes do not render, bursts render once per frame
+{
+  const bc = document.createElement('smart-heating-card');
+  document.body.appendChild(bc);
+  bc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  bc.hass = hass;
+  const style0 = bc.shadowRoot.firstElementChild, card0 = bc.shadowRoot.querySelector('ha-card');
+  if (!style0 || style0.tagName !== 'STYLE') throw new Error('first node should be the base stylesheet');
+  bc.render();
+  if (bc.shadowRoot.querySelector('ha-card') !== card0) throw new Error('unchanged markup rebuilt the DOM');
+  let renders = 0; const origRender = bc.render.bind(bc); bc.render = () => { renders++; origRender(); };
+  // relay reports only linkquality: nothing visible changed
+  const sw = { ...hass, states: { ...hass.states, 'switch.boiler': { state: 'on', attributes: { linkquality: 80 } } } };
+  bc.hass = sw;
+  const sw2 = { ...sw, states: { ...sw.states, 'switch.boiler': { state: 'on', attributes: { linkquality: 120 } } } };
+  bc.hass = sw2; bc._flushRender();
+  if (renders !== 1) throw new Error('relay attribute-only change should not render, renders=' + renders);
+  // climate + relay in one burst: one frame, one render
+  renders = 0;
+  global.requestAnimationFrame = window.requestAnimationFrame; global.cancelAnimationFrame = window.cancelAnimationFrame;
+  const st = hass.states['climate.smart_heating'];
+  const burst1 = { ...sw2, states: { ...sw2.states, 'climate.smart_heating': { ...st, attributes: { ...st.attributes, current_temperature: 21.9 } } } };
+  const burst2 = { ...burst1, states: { ...burst1.states, 'switch.boiler': { state: 'off', attributes: {} } } };
+  bc.hass = burst1; bc.hass = burst2;
+  if (renders !== 0) throw new Error('render should wait for the next frame');
+  bc._flushRender();
+  if (renders !== 1) throw new Error('burst rendered ' + renders + ' times');
+  delete global.requestAnimationFrame; delete global.cancelAnimationFrame;
+  if (bc.shadowRoot.firstElementChild !== style0) throw new Error('base stylesheet re-parsed although the CSS did not change');
+  if (!bc.shadowRoot.innerHTML.includes('>21<') && !bc.shadowRoot.innerHTML.includes('21')) throw new Error('new temperature not shown');
+  // stage 3.5: hidden card pauses animations
+  bc._isLowVisibility = true; bc._syncPaused();
+  if (!bc.classList.contains('sh-paused')) throw new Error('animations not paused while hidden');
+  bc._isLowVisibility = false; bc._syncPaused();
+  if (bc.classList.contains('sh-paused')) throw new Error('animations still paused when visible');
+  if (!bc.shadowRoot.innerHTML.includes(':host(.sh-paused)')) throw new Error('pause CSS missing');
+}
+
+// stage 3.6: rendering does not write to localStorage
+{
+  const wc = document.createElement('smart-heating-card');
+  document.body.appendChild(wc);
+  wc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  const st = hass.states['climate.smart_heating'];
+  const h2 = { ...hass, states: { ...hass.states, 'climate.smart_heating': { ...st, attributes: { ...st.attributes, min_target_temperature: 7, max_target_temperature: 28 } } } };
+  const origSet = localStorage.setItem.bind(localStorage); let writes = 0;
+  localStorage.setItem = (...x) => { writes++; return origSet(...x); };
+  try { wc.hass = h2; wc.render(); } finally { localStorage.setItem = origSet; }
+  if (writes) throw new Error('render wrote to localStorage ' + writes + ' times');
 }
 
 // stage 3: dialogs and statistics render translated text without errors

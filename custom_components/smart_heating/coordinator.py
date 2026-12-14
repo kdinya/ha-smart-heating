@@ -80,9 +80,16 @@ POWER_NORMAL = "normal"
 POWER_PRE_OUTAGE = "pre_outage"
 POWER_OUTAGE = "outage"
 POWER_INVERTER = "inverter"
+# Pre-heat window before the scheduled turn-off (not a pause).
+POWER_PREHEAT = "preheat"
+POWER_HOLD_MODES = (POWER_PRE_OUTAGE, POWER_OUTAGE, POWER_INVERTER)
 DEFAULT_OUTAGE_PRE_OFF_MIN = 10
 DEFAULT_OUTAGE_RESUME_MIN = 15
 MAX_OUTAGE_MINUTES = 240
+DEFAULT_PREHEAT_LEAD_MIN = 20
+DEFAULT_PREHEAT_DELTA = 0.1
+MIN_PREHEAT_DELTA = 0.1
+MAX_PREHEAT_DELTA = 5.0
 _TRUE_RESULTS = {"true", "on", "1", "yes"}
 _FALSE_RESULTS = {"false", "off", "0", "no"}
 
@@ -267,6 +274,17 @@ class SmartHeatingData:
         self.outage_pre_off_min: int = DEFAULT_OUTAGE_PRE_OFF_MIN
         self.outage_resume_min: int = DEFAULT_OUTAGE_RESUME_MIN
         self.inverter_template: str | None = None
+        # Turning the boiler off/on by the outage schedule can be switched off.
+        self.outage_control_enabled: bool = True
+        # Pre-heat: at (outage - preheat_lead_min) turn the boiler on if the room
+        # is at least preheat_delta below the target; it runs until the turn-off
+        # hysteresis or the scheduled turn-off. Only with outage_control_enabled.
+        self.preheat_enabled: bool = False
+        self.preheat_lead_min: int = DEFAULT_PREHEAT_LEAD_MIN
+        self.preheat_delta: float = DEFAULT_PREHEAT_DELTA
+        self._preheat_pending: bool = False
+        # Heating started by the pre-heat (ends with the window, not later).
+        self._preheat_heating: bool = False
         self.power_mode: str = POWER_NORMAL
         self.power_template_error: str | None = None
         self._inverter_on: bool = False
@@ -526,11 +544,16 @@ class SmartHeatingData:
             "outage_pre_off_min": self.outage_pre_off_min,
             "outage_resume_min": self.outage_resume_min,
             "inverter_template": self.inverter_template,
+            "outage_control_enabled": self.outage_control_enabled,
+            "preheat_enabled": self.preheat_enabled,
+            "preheat_lead_min": self.preheat_lead_min,
+            "preheat_delta": self.preheat_delta,
             "power_mode": self.power_mode,
             "power_allow_1": self._power_allow_1,
             "power_allow_2": self._power_allow_2,
             "planned_outage": self._planned_outage.isoformat() if self._planned_outage else None,
             "inverter_on": self._inverter_on,
+            "preheat_heating": self._preheat_heating,
         }
 
     def _async_save_store(self) -> None:
@@ -684,7 +707,7 @@ class SmartHeatingData:
     @property
     def power_hold(self) -> bool:
         """Automatic switching paused by the outage schedule or the inverter."""
-        return self.power_mode != POWER_NORMAL
+        return self.power_mode in POWER_HOLD_MODES
 
     @callback
     def _detect_manual_switch_1(self, old_state: Any, new_state: Any) -> None:
@@ -777,13 +800,33 @@ class SmartHeatingData:
             s1_state = self.hass.states.get(switch_1_id) if switch_1_id else None
             is_phys_on = (s1_state.state == "on") if s1_state else False
 
-            if is_phys_on and not self.heating and self.room_temperature < target + self.hysteresis_off:
+            if self._preheat_pending and self.power_mode == POWER_PREHEAT:
+                # One check when the pre-heat window opens: warm up before the outage.
+                self._preheat_pending = False
+                if not self.heating and round(target - self.room_temperature, 2) >= self.preheat_delta:
+                    _LOGGER.info(
+                        "%s: pre-heat before the outage (room %.2f, target %.2f)",
+                        self.name, self.room_temperature, target,
+                    )
+                    self.heating = True
+                    self._preheat_heating = True
+
+            # During a stage 5 pause a relay that is still on (our turn-off is on
+            # its way) does not mean heating.
+            if (
+                is_phys_on
+                and not self.heating
+                and not (self.power_hold and not self._power_allow_1)
+                and self.room_temperature < target + self.hysteresis_off
+            ):
                 self.heating = True
 
             if self.heating and self.room_temperature >= target + self.hysteresis_off:
                 self.heating = False
             elif not self.heating and self.room_temperature <= target - self.hysteresis_on:
                 self.heating = True
+            if not self.heating:
+                self._preheat_heating = False
             self.sync_output()
         finally:
             if only_if_changed:
@@ -894,8 +937,16 @@ class SmartHeatingData:
                     setattr(self, key, int(clamp(float(stored[key]), 0, MAX_OUTAGE_MINUTES)))
                 except (TypeError, ValueError):
                     pass
+        for key in ("outage_control_enabled", "preheat_enabled"):
+            if key in stored:
+                setattr(self, key, bool(stored[key]))
+        self._set_preheat_numbers(stored)
         mode = stored.get("power_mode")
-        if mode in (POWER_PRE_OUTAGE, POWER_OUTAGE, POWER_INVERTER):
+        if mode == POWER_PREHEAT:
+            # Already checked before the restart; do not check again.
+            self.power_mode = mode
+            self._preheat_heating = bool(stored.get("preheat_heating"))
+        if mode in POWER_HOLD_MODES:
             self.power_mode = mode
             self._power_allow_1 = bool(stored.get("power_allow_1"))
             self._power_allow_2 = bool(stored.get("power_allow_2"))
@@ -903,12 +954,39 @@ class SmartHeatingData:
         planned = stored.get("planned_outage")
         self._planned_outage = dt_util.parse_datetime(planned) if isinstance(planned, str) else None
 
+    def _set_preheat_numbers(self, source: dict) -> None:
+        if source.get("preheat_lead_min") not in (None, ""):
+            try:
+                self.preheat_lead_min = int(clamp(float(source["preheat_lead_min"]), 1, MAX_OUTAGE_MINUTES))
+            except (TypeError, ValueError):
+                pass
+        if source.get("preheat_delta") not in (None, ""):
+            try:
+                self.preheat_delta = round(
+                    clamp(float(source["preheat_delta"]), MIN_PREHEAT_DELTA, MAX_PREHEAT_DELTA), 2
+                )
+            except (TypeError, ValueError):
+                pass
+
+    @property
+    def preheat_active(self) -> bool:
+        """Pre-heat is configured and usable (needs the schedule control on)."""
+        return bool(
+            self.outage_control_enabled
+            and self.preheat_enabled
+            and self.preheat_lead_min > self.outage_pre_off_min
+        )
+
     def set_power_outage(self, **settings: Any) -> None:
         """Change outage / inverter settings; an empty value clears a setting."""
         for key in ("outage_entity", "power_back_entity", "inverter_template"):
             if key in settings:
                 value = settings[key]
                 setattr(self, key, str(value).strip() if value not in (None, "") and str(value).strip() else None)
+        for key in ("outage_control_enabled", "preheat_enabled"):
+            if key in settings:
+                setattr(self, key, bool(settings[key]))
+        self._set_preheat_numbers(settings)
         for key in ("outage_pre_off_min", "outage_resume_min"):
             if key in settings and settings[key] not in (None, ""):
                 setattr(self, key, int(clamp(float(settings[key]), 0, MAX_OUTAGE_MINUTES)))
@@ -1016,12 +1094,20 @@ class SmartHeatingData:
         if stored is not None and stored - pre_off <= now < stored + resume:
             candidates.append(stored)
         active = [t for t in candidates if t + resume > now]
-        self._planned_outage = min(active) if active and self.outage_entity else None
+        self._planned_outage = (
+            min(active) if active and self.outage_entity and self.outage_control_enabled else None
+        )
         if self._power_real_outage():
             return POWER_INVERTER, None
         planned = self._planned_outage
         if planned is not None and planned - pre_off <= now < planned + resume:
             return POWER_PRE_OUTAGE, planned + resume
+        if (
+            planned is not None
+            and self.preheat_active
+            and planned - timedelta(minutes=self.preheat_lead_min) <= now < planned - pre_off
+        ):
+            return POWER_PREHEAT, None
         return POWER_NORMAL, None
 
     def _schedule_power_timer(self, now: datetime) -> None:
@@ -1033,6 +1119,7 @@ class SmartHeatingData:
             return
         points = [
             planned - timedelta(minutes=self.outage_pre_off_min),
+            planned - timedelta(minutes=self.preheat_lead_min) if self.preheat_active else planned,
             planned + timedelta(minutes=self.outage_resume_min),
         ]
         future = [p for p in points if p > now]
@@ -1058,6 +1145,12 @@ class SmartHeatingData:
         if mode != self.power_mode:
             was_hold = self.power_hold
             _LOGGER.info("%s: power mode %s -> %s", self.name, self.power_mode, mode)
+            self._preheat_pending = mode == POWER_PREHEAT
+            if self.power_mode == POWER_PREHEAT and self._preheat_heating:
+                # Pre-heat ends at the scheduled turn-off; afterwards the
+                # usual hysteresis decides again.
+                self._preheat_heating = False
+                self.heating = False
             self.power_mode = mode
             if self.power_hold != was_hold:
                 # Entering or leaving the pause: hand-made exceptions start over.
@@ -1088,6 +1181,14 @@ class SmartHeatingData:
             "outage_pre_off_min": self.outage_pre_off_min,
             "outage_resume_min": self.outage_resume_min,
             "inverter_template": self.inverter_template,
+            "outage_control_enabled": self.outage_control_enabled,
+            "preheat_enabled": self.preheat_enabled,
+            "preheat_lead_min": self.preheat_lead_min,
+            "preheat_delta": self.preheat_delta,
+            "power_preheat_at": (
+                _iso(self._planned_outage - timedelta(minutes=self.preheat_lead_min))
+                if self._planned_outage and self.preheat_active else None
+            ),
         }
 
     # -- setters used by the entities -------------------------------------
