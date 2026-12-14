@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import EVENT_HOMEASSISTANT_STARTED, CoreState, HomeAssistant
@@ -22,6 +23,11 @@ CANONICAL_CARD_URL = "/hacsfiles/ha-smart-heating/smart-heating-card.js"
 CARD_VERSION = "1.0.9"
 CARD_BUILD = "reference-dashboard-v109-5"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+def _card_url() -> str:
+    """Versioned card URL shared by the Lovelace resource and the preload."""
+    return f"{CANONICAL_CARD_URL}?v={CARD_VERSION}&build={CARD_BUILD}"
 
 
 def _is_card_resource_url(url: str) -> bool:
@@ -183,6 +189,10 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     await hass.http.async_register_static_paths([
         StaticPathConfig("/hacsfiles/ha-smart-heating", str(CARD_PATH), cache_headers=True),
     ])
+    # Load the card while the frontend boots, before any dashboard is drawn. As a
+    # Lovelace resource alone it arrives late on slow devices and Home Assistant shows
+    # "Custom element doesn't exist" until it does. Same URL, so the browser loads it once.
+    add_extra_js_url(hass, _card_url())
     async def _register_frontend(_event: Any = None) -> None:
         """Register the card only after Lovelace has initialized."""
         await async_register_lovelace_resource(hass)
@@ -228,7 +238,7 @@ async def async_register_lovelace_resource(hass: HomeAssistant) -> None:
         if _is_card_resource_url(resource["url"])
     ]
     existing = card_resources[0] if card_resources else None
-    url = f"{CANONICAL_CARD_URL}?v={CARD_VERSION}&build={CARD_BUILD}"
+    url = _card_url()
     if existing is None:
         await resources.async_create_item({"res_type": "module", "url": url})
         _LOGGER.info("Registered Smart Heating Lovelace card resource: %s", url)
@@ -281,6 +291,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if remaining:
         return
 
+    try:
+        remove_extra_js_url(hass, _card_url())
+    except KeyError:
+        pass
     lovelace = hass.data.get("lovelace")
     resources = getattr(lovelace, "resources", None) if lovelace else None
     if resources is not None and resources.loaded:
