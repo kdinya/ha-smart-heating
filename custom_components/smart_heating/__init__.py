@@ -20,7 +20,7 @@ PLATFORMS = ["climate", "number", "switch"]
 CARD_PATH = Path(__file__).parent / "www"
 CANONICAL_CARD_URL = "/hacsfiles/ha-smart-heating/smart-heating-card.js"
 CARD_VERSION = "1.0.9"
-CARD_BUILD = "reference-dashboard-v109-2"
+CARD_BUILD = "reference-dashboard-v109-3"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -168,6 +168,14 @@ def _register_domain_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(DOMAIN, "set_max_target_temperature", async_handle_set_max_target_temperature)
     hass.services.async_register(DOMAIN, "set_contact_shutdown", async_handle_set_contact_shutdown)
+
+    async def async_handle_set_power_outage(call: Any) -> None:
+        keys = ("outage_entity", "outage_now_entity", "outage_pre_off_min", "outage_resume_min", "inverter_template")
+        settings = {k: call.data[k] for k in keys if k in call.data}
+        for data in _get_target_datas(hass, call):
+            data.set_power_outage(**settings)
+
+    hass.services.async_register(DOMAIN, "set_power_outage", async_handle_set_power_outage)
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:

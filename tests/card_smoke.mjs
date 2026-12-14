@@ -320,6 +320,35 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   localStorage.removeItem('smart-heating-programs');
 }
 
+// stage 5: power pill and editor settings
+{
+  const st = hass.states['climate.smart_heating'];
+  const powerHass = { ...hass, states: { ...hass.states, 'climate.smart_heating': { ...st, attributes: { ...st.attributes,
+    power_mode: 'inverter', contact_1_effective: false, contact_2_effective: false, inverter_template: "{{ 1 > 0 }}" } } } };
+  const pc = document.createElement('smart-heating-card');
+  document.body.appendChild(pc);
+  pc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
+  pc.hass = powerHass;
+  const ph = pc.shadowRoot.innerHTML;
+  if (!ph.includes('power-pill') || !ph.includes('Інвертор')) throw new Error('power pill missing in inverter mode');
+  const normal = pc.shadowRoot && card.shadowRoot.innerHTML;
+  if (normal.includes('power-pill')) throw new Error('power pill shown in normal mode');
+  const pe = document.createElement('smart-heating-card-editor');
+  document.body.appendChild(pe);
+  pe.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  pe.hass = powerHass;
+  pe._open.connection = true; pe.render();
+  const ta = pe.shadowRoot.querySelector('textarea[data-power="inverter_template"]');
+  if (!ta || ta.value !== '{{ 1 > 0 }}') throw new Error('inverter template field missing');
+  const before = calls.length;
+  powerHass.callService = (...args) => { calls.push(args); return Promise.resolve(); };
+  pe.hass = powerHass;
+  pe.shadowRoot.querySelector('[data-power-save]').click();
+  const last = calls[calls.length - 1];
+  if (calls.length !== before + 1 || last[1] !== 'set_power_outage' || last[2].inverter_template !== '{{ 1 > 0 }}') throw new Error('power settings not saved');
+  if (pe.config.outage_pre_off_min !== undefined) throw new Error('power settings leaked into the card config');
+}
+
 console.log('SMOKE OK');
 
 process.exit(0);

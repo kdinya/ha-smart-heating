@@ -6,17 +6,22 @@ import math
 import time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
+from datetime import datetime, timedelta
 from typing import Any, Callable
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HassJob, HomeAssistant, callback
+from homeassistant.exceptions import TemplateError
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_point_in_utc_time,
     async_track_state_change_event,
+    async_track_template_result,
     async_track_time_change,
+    TrackTemplate,
 )
+from homeassistant.helpers.template import Template
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -70,6 +75,30 @@ UNAVAILABLE_STATES = {"unknown", "unavailable", "none", ""}
 # A relay report within this many seconds after our own command is treated as
 # the echo of that command (Zigbee relays may report a stale state once).
 OWN_COMMAND_ECHO_WINDOW = 3.0
+# Stage 5: power outage schedule / inverter.
+POWER_NORMAL = "normal"
+POWER_PRE_OUTAGE = "pre_outage"
+POWER_OUTAGE = "outage"
+POWER_INVERTER = "inverter"
+DEFAULT_OUTAGE_PRE_OFF_MIN = 10
+DEFAULT_OUTAGE_RESUME_MIN = 15
+MAX_OUTAGE_MINUTES = 240
+_TRUE_RESULTS = {"true", "on", "1", "yes"}
+_FALSE_RESULTS = {"false", "off", "0", "no"}
+
+
+def parse_template_bool(result: Any) -> bool | None:
+    """Template result as bool; None for errors, unknown or unavailable."""
+    if isinstance(result, Exception):
+        return None
+    if isinstance(result, bool):
+        return result
+    text = str(result).strip().lower() if result is not None else ""
+    if text in _TRUE_RESULTS:
+        return True
+    if text in _FALSE_RESULTS:
+        return False
+    return None
 
 
 def clamp(value: float, low: float, high: float) -> float:
@@ -232,6 +261,22 @@ class SmartHeatingData:
         self.manual_on_1: bool = False
         self._switch_1_cmd_time: float = 0.0
         self._remove_shutdown_job: Callable[[], None] | None = None
+        # Stage 5: power outage schedule and inverter (all optional).
+        self.outage_entity: str | None = None
+        self.outage_now_entity: str | None = None
+        self.outage_pre_off_min: int = DEFAULT_OUTAGE_PRE_OFF_MIN
+        self.outage_resume_min: int = DEFAULT_OUTAGE_RESUME_MIN
+        self.inverter_template: str | None = None
+        self.power_mode: str = POWER_NORMAL
+        self.power_template_error: str | None = None
+        self._inverter_on: bool = False
+        self._planned_outage: datetime | None = None
+        # Contacts switched on by hand (card or device) while paused by stage 5.
+        self._power_allow_1: bool = False
+        self._power_allow_2: bool = False
+        self._remove_power_listener: Callable[[], None] | None = None
+        self._remove_power_template: Callable[[], None] | None = None
+        self._remove_power_timer: Callable[[], None] | None = None
 
     # -- listener plumbing -------------------------------------------------
 
@@ -315,6 +360,7 @@ class SmartHeatingData:
                         self.shutdown_contact_1 = str(stored.get("shutdown_contact_1", "turn_off"))
                     if "shutdown_contact_2" in stored:
                         self.shutdown_contact_2 = str(stored.get("shutdown_contact_2", "keep"))
+                    self._load_power_store(stored)
                     if "max_target_temperature" in stored:
                         try:
                             self.max_target_temperature = clamp(
@@ -376,6 +422,7 @@ class SmartHeatingData:
         self._remove_hour_listener = async_track_time_change(
             self.hass, self._on_hour_change, minute=0, second=0
         )
+        self._setup_power_tracking()
         self.evaluate()
 
     @callback
@@ -414,7 +461,15 @@ class SmartHeatingData:
         setattr(self, attr, async_call_later(self.hass, self.relay_timeout + 0.5, _check))
 
     def _cancel_timers(self) -> None:
-        for attr in ("_remove_hour_listener", "_remove_eco_timer", "_relay_check_1", "_relay_check_2"):
+        for attr in (
+            "_remove_hour_listener",
+            "_remove_eco_timer",
+            "_relay_check_1",
+            "_relay_check_2",
+            "_remove_power_listener",
+            "_remove_power_template",
+            "_remove_power_timer",
+        ):
             cancel = getattr(self, attr, None)
             if cancel:
                 try:
@@ -465,6 +520,17 @@ class SmartHeatingData:
             "eco_temperature": self.eco_temperature,
             "relay_timeout": self.relay_timeout,
             "temp_step": self.temp_step,
+            # Stage 5
+            "outage_entity": self.outage_entity,
+            "outage_now_entity": self.outage_now_entity,
+            "outage_pre_off_min": self.outage_pre_off_min,
+            "outage_resume_min": self.outage_resume_min,
+            "inverter_template": self.inverter_template,
+            "power_mode": self.power_mode,
+            "power_allow_1": self._power_allow_1,
+            "power_allow_2": self._power_allow_2,
+            "planned_outage": self._planned_outage.isoformat() if self._planned_outage else None,
+            "inverter_on": self._inverter_on,
         }
 
     def _async_save_store(self) -> None:
@@ -569,6 +635,15 @@ class SmartHeatingData:
             # Stage 2.11: contact 2 is not part of the hysteresis; only mirror it.
             if new_state and new_state.state in ("on", "off"):
                 phys_on = (new_state.state == "on")
+                if self.power_hold and not self._power_allow_2:
+                    if not phys_on:
+                        # Our own stage 5 pause: keep the setting for later.
+                        self.sync_output()
+                        self._notify_if_changed()
+                        return
+                    self._power_allow_2 = True
+                elif self.power_hold and not phys_on:
+                    self._power_allow_2 = False
                 if self.contact_2_enabled != phys_on:
                     self.contact_2_enabled = phys_on
                     self._async_save_store()
@@ -594,9 +669,24 @@ class SmartHeatingData:
 
     def _desired_1(self) -> str:
         """State contact 1 should have right now."""
-        if self.manual_on_1 or (self.enabled and self.contact_1_enabled and self.heating):
+        if self.manual_on_1:
+            return "on"
+        if self.power_hold and not self._power_allow_1:
+            return "off"
+        if self.enabled and self.contact_1_enabled and self.heating:
             return "on"
         return "off"
+
+    def _desired_2(self) -> str:
+        """State contact 2 should have right now."""
+        if self.power_hold and not self._power_allow_2:
+            return "off"
+        return "on" if self.contact_2_enabled else "off"
+
+    @property
+    def power_hold(self) -> bool:
+        """Automatic switching paused by the outage schedule or the inverter."""
+        return self.power_mode != POWER_NORMAL
 
     @callback
     def _detect_manual_switch_1(self, old_state: Any, new_state: Any) -> None:
@@ -755,7 +845,7 @@ class SmartHeatingData:
 
         switch_2_id = self.get_config_or_option(CONF_SWITCH_2)
         if switch_2_id:
-            desired_2 = "on" if self.contact_2_enabled else "off"
+            desired_2 = self._desired_2()
             current_2 = self.hass.states.get(switch_2_id)
             if current_2:
                 if current_2.state in ("unavailable", "unknown"):
@@ -791,6 +881,216 @@ class SmartHeatingData:
                         self.relay_warning_2 = None
                         self._relay_2_warned = False
                         self._switch_2_last_sent_time = 0.0
+
+    # -- stage 5: power outage schedule and inverter -----------------------
+
+    def _load_power_store(self, stored: dict) -> None:
+        for key in ("outage_entity", "outage_now_entity", "inverter_template"):
+            value = stored.get(key)
+            setattr(self, key, str(value).strip() if value else None)
+        for key in ("outage_pre_off_min", "outage_resume_min"):
+            if key in stored:
+                try:
+                    setattr(self, key, int(clamp(float(stored[key]), 0, MAX_OUTAGE_MINUTES)))
+                except (TypeError, ValueError):
+                    pass
+        mode = stored.get("power_mode")
+        if mode in (POWER_PRE_OUTAGE, POWER_OUTAGE, POWER_INVERTER):
+            self.power_mode = mode
+            self._power_allow_1 = bool(stored.get("power_allow_1"))
+            self._power_allow_2 = bool(stored.get("power_allow_2"))
+        self._inverter_on = bool(stored.get("inverter_on"))
+        planned = stored.get("planned_outage")
+        self._planned_outage = dt_util.parse_datetime(planned) if isinstance(planned, str) else None
+
+    def set_power_outage(self, **settings: Any) -> None:
+        """Change outage / inverter settings; an empty value clears a setting."""
+        for key in ("outage_entity", "outage_now_entity", "inverter_template"):
+            if key in settings:
+                value = settings[key]
+                setattr(self, key, str(value).strip() if value not in (None, "") and str(value).strip() else None)
+        for key in ("outage_pre_off_min", "outage_resume_min"):
+            if key in settings and settings[key] not in (None, ""):
+                setattr(self, key, int(clamp(float(settings[key]), 0, MAX_OUTAGE_MINUTES)))
+        if "outage_entity" in settings:
+            self._planned_outage = None
+        if "inverter_template" in settings:
+            self._inverter_on = False
+            self.power_template_error = None
+        self._async_save_store()
+        self._setup_power_tracking()
+        self._notify_if_changed()
+
+    def _setup_power_tracking(self) -> None:
+        """(Re)subscribe to the outage entities and the inverter template."""
+        for attr in ("_remove_power_listener", "_remove_power_template"):
+            cancel = getattr(self, attr)
+            if cancel:
+                cancel()
+                setattr(self, attr, None)
+        if not self.hass:
+            return
+        entities = [e for e in (self.outage_entity, self.outage_now_entity) if e]
+        if entities:
+            self._remove_power_listener = async_track_state_change_event(
+                self.hass, entities, self._on_power_entity_change
+            )
+        if self.inverter_template:
+            template = Template(self.inverter_template, self.hass)
+            try:
+                self._apply_inverter_result(template.async_render(parse_result=False), log=True)
+            except TemplateError as err:
+                self._apply_inverter_result(err, log=True)
+            info = async_track_template_result(
+                self.hass, [TrackTemplate(template, None)], self._on_inverter_template
+            )
+            self._remove_power_template = info.async_remove
+        self._update_power_mode()
+
+    @callback
+    def _on_power_entity_change(self, event: Any) -> None:
+        data = getattr(event, "data", {})
+        old_state, new_state = data.get("old_state"), data.get("new_state")
+        if old_state and new_state and old_state.state == new_state.state:
+            return
+        self._update_power_mode()
+
+    @callback
+    def _on_inverter_template(self, _event: Any, updates: list[Any]) -> None:
+        # Called only when the rendered result changes, not on every voltage update.
+        if not updates:
+            return
+        self._apply_inverter_result(updates[-1].result, log=True)
+        self._update_power_mode()
+
+    def _apply_inverter_result(self, result: Any, log: bool = False) -> None:
+        value = parse_template_bool(result)
+        if value is None:
+            # User decision 2026-12-14: keep the previous state on errors/unavailable.
+            error = str(result) if isinstance(result, Exception) else f"result: {result}"
+            if error != self.power_template_error and log:
+                _LOGGER.warning(
+                    "%s: inverter template %s, keeping previous state (%s)",
+                    self.name, error, "inverter" if self._inverter_on else "grid",
+                )
+            self.power_template_error = error
+            return
+        self.power_template_error = None
+        if value != self._inverter_on:
+            self._inverter_on = value
+            self._async_save_store()
+
+    def _read_outage_time(self) -> datetime | None:
+        if not self.outage_entity or not self.hass:
+            return None
+        state = self.hass.states.get(self.outage_entity)
+        if not state or state.state in UNAVAILABLE_STATES:
+            return None
+        parsed = dt_util.parse_datetime(state.state)
+        if parsed is None:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+        return dt_util.as_utc(parsed)
+
+    def _power_real_outage(self) -> bool:
+        """Is the house running without the grid right now?
+
+        With an inverter template the template is the truth (the schedule may
+        say "outage" while the grid is still there); without it the
+        outage-now entity is used.
+        """
+        if self.inverter_template:
+            return self._inverter_on
+        if self.outage_now_entity and self.hass:
+            state = self.hass.states.get(self.outage_now_entity)
+            return bool(state and state.state == "on")
+        return False
+
+    def _compute_power_mode(self, now: datetime) -> tuple[str, datetime | None]:
+        resume = timedelta(minutes=self.outage_resume_min)
+        pre_off = timedelta(minutes=self.outage_pre_off_min)
+        sensor = self._read_outage_time()
+        stored = self._planned_outage
+        candidates = [sensor] if sensor is not None else []
+        # The sensor jumps to the next outage (or "unknown") once one starts:
+        # keep the current one until its resume time has passed. Before its
+        # window a stored time is dropped, so a moved or cancelled outage wins.
+        if stored is not None and stored - pre_off <= now < stored + resume:
+            candidates.append(stored)
+        active = [t for t in candidates if t + resume > now]
+        self._planned_outage = min(active) if active and self.outage_entity else None
+        if self._power_real_outage():
+            return (POWER_INVERTER if self.inverter_template else POWER_OUTAGE), None
+        planned = self._planned_outage
+        if planned is not None and planned - pre_off <= now < planned + resume:
+            return POWER_PRE_OUTAGE, planned + resume
+        return POWER_NORMAL, None
+
+    def _schedule_power_timer(self, now: datetime) -> None:
+        if self._remove_power_timer:
+            self._remove_power_timer()
+            self._remove_power_timer = None
+        planned = self._planned_outage
+        if planned is None or not self.hass:
+            return
+        points = [
+            planned - timedelta(minutes=self.outage_pre_off_min),
+            planned + timedelta(minutes=self.outage_resume_min),
+        ]
+        future = [p for p in points if p > now]
+        if future:
+            self._remove_power_timer = async_track_point_in_utc_time(
+                self.hass, self._on_power_timer, min(future)
+            )
+
+    @callback
+    def _on_power_timer(self, _now: Any) -> None:
+        self._remove_power_timer = None
+        self._update_power_mode()
+
+    @callback
+    def _update_power_mode(self) -> None:
+        if self._shutdown_executed or not self.hass:
+            return
+        now = dt_util.utcnow()
+        previous_planned = self._planned_outage
+        mode, _resume = self._compute_power_mode(now)
+        self._schedule_power_timer(now)
+        changed = previous_planned != self._planned_outage
+        if mode != self.power_mode:
+            was_hold = self.power_hold
+            _LOGGER.info("%s: power mode %s -> %s", self.name, self.power_mode, mode)
+            self.power_mode = mode
+            if self.power_hold != was_hold:
+                # Entering or leaving the pause: hand-made exceptions start over.
+                self._power_allow_1 = False
+                self._power_allow_2 = False
+                if self.power_hold:
+                    self.manual_on_1 = False
+            changed = True
+        if changed:
+            self._async_save_store()
+        if self._restored:
+            self.evaluate(only_if_changed=True)
+        else:
+            self._notify_if_changed()
+
+    def _power_attributes(self) -> dict[str, Any]:
+        resume_at = None
+        if self.power_mode == POWER_PRE_OUTAGE and self._planned_outage:
+            resume_at = (self._planned_outage + timedelta(minutes=self.outage_resume_min)).isoformat()
+        return {
+            "power_mode": self.power_mode,
+            "power_resume_at": resume_at,
+            "power_outage_at": self._planned_outage.isoformat() if self._planned_outage else None,
+            "power_template_error": self.power_template_error,
+            "outage_entity": self.outage_entity,
+            "outage_now_entity": self.outage_now_entity,
+            "outage_pre_off_min": self.outage_pre_off_min,
+            "outage_resume_min": self.outage_resume_min,
+            "inverter_template": self.inverter_template,
+        }
 
     # -- setters used by the entities -------------------------------------
 
@@ -829,6 +1129,8 @@ class SmartHeatingData:
         """
         self.contact_1_enabled = bool(enabled)
         self.manual_on_1 = False
+        if self.power_hold:
+            self._power_allow_1 = bool(enabled)
         self.evaluate()
         self._async_save_store()
 
@@ -842,6 +1144,8 @@ class SmartHeatingData:
         - State is persistently remembered across restarts.
         """
         self.contact_2_enabled = bool(enabled)
+        if self.power_hold:
+            self._power_allow_2 = bool(enabled)
         self.sync_output()
         self._notify_listeners()
         self._async_save_store()
@@ -1088,6 +1392,10 @@ class SmartHeatingData:
             "contact_2_enabled": self.contact_2_enabled,
             "contact_1_state": is_burning,
             "contact_1_manual": self.manual_on_1,
+            # What the contacts really do now (stage 5 may pause them).
+            "contact_1_effective": self.contact_1_enabled and (self.manual_on_1 or not self.power_hold or self._power_allow_1),
+            "contact_2_effective": self._desired_2() == "on",
+            **self._power_attributes(),
             "contact_1_alert_code": (alert_1 or {}).get("code"),
             "contact_1_alert_entity": (alert_1 or {}).get("entity_id"),
             "contact_1_alert_state": (alert_1 or {}).get("state"),
