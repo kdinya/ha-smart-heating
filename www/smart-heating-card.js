@@ -14,7 +14,7 @@ function ensureGlobal7SegmentFont() {
        url('/hacsfiles/ha-smart-heating/fonts/7segment.woff') format('woff');
   font-weight: normal;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }`;
     try {
       (document.head || document.documentElement).appendChild(style);
@@ -27,7 +27,7 @@ function ensureGlobal7SegmentFont() {
         const font = new FontFace('7segment', `url('data:font/woff;base64,${SH_7SEGMENT_BASE64}') format('woff'), url('/hacsfiles/ha-smart-heating/fonts/7segment.woff') format('woff')`, {
           weight: 'normal',
           style: 'normal',
-          display: 'swap'
+          display: 'block'
         });
         font.load().then(loadedFont => {
           document.fonts.add(loadedFont);
@@ -139,8 +139,8 @@ const SH_WEATHER_TEXT = (raw, tr) => {
 const SH_RAIN_ICON = (state) => SH_RAIN_ICONS[String(state ?? '').trim().toLowerCase()] || SH_RAIN_ICON_RAINY;
 const SH_DOTS = '<span class="sh-dots"><i></i><i></i><i></i></span>';
 const SH_DICT = {
-  uk: {render_error: 'Помилка відображення картки Smart Heating', power_grid: 'Живлення від мережі', power_inverter: 'Живлення від інвертора', power_off_at: 'Вимкнення', power_on_at: 'Увімкнення', power_tomorrow: 'завтра', power_tpl_error: 'Помилка шаблону інвертора', stats_title: 'Добова статистика роботи', prev_day: '◀ Вчора', today: 'Сьогодні', c1_runtime: 'Час роботи контакту #1', cycles: 'Циклів запуску', temp_range: 'Діапазон t°', no_data: 'Немає даних за цей день', boiler_info_title: 'Статус котла', boiler_info_text: 'Котел працює автономно за власною внутрішньою логікою нагріву. Контакти лише надають дозвіл на запуск опалення.', settings: 'НАЛАШТУВАННЯ', outdoor: 'Температура на вулиці', wind: 'Вітер на вулиці', rain: 'Опади на вулиці', humidity: 'ВОЛОГІСТЬ В КІМНАТІ', scheme: 'СХЕМА ПІДКЛЮЧЕННЯ', contact1: 'ТЕРМОСТАТ ХА<br><small>АВТОМАТИКА</small>', contact2: 'ПРОГРАМАТОР<br><small>ТАЙМЕР</small>', language: 'МОВА', locale: 'uk-UA', wind_unit: 'м/с', alert_hint: 'Аварійне повідомлення: натисніть для деталей', c1_badge: 'ХА', c2_badge: 'ТАЙМЕР', alert_unavailable: "Сутність контакту #{n} ({id}) має статус '{state}'. Перевірте живлення реле або мережу.", alert_state_missing: 'не знайдено', alert_mismatch: 'Немає зворотного зв\'язку від {id} після команди перемикання (таймаут {timeout}с). Стан не відповідає бажаному.', weather_sunny: 'Ясно', weather_clear: 'Ясно', weather_night: 'Ясно', weather_partlycloudy: 'Мінлива хмарність', weather_cloudy: 'Хмарно', weather_overcast: 'Похмуро', weather_rainy: 'Дощ', weather_pouring: 'Злива', weather_snowy: 'Сніг', weather_sleet: 'Сніг з дощем', weather_fog: 'Туман', weather_hail: 'Град', weather_thunder: 'Гроза', weather_windy: 'Вітряно', weather_dry: 'Без опадів', hysteresis: 'ШВИДКІ НАЛАШТУВАННЯ', labels: 'НАЗВИ ТА ПІДПИСИ', hysteresis_on: 'Гістерезіс увімкнення (дельта)', hysteresis_off: 'Гістерезіс вимкнення (дельта)', hyst_on_desc: 'Дельта зниження температури для вмикання котла', hyst_off_desc: 'Дельта підвищення температури для вимикання котла', temp_step: 'Крок зміни цільової температури', temp_step_desc: 'Крок кнопок +/− цільової температури під колом клімата', labels_hint: 'Введіть власний текст або залиште порожнім для стандартного. Вимикач поруч приховує або показує підпис.', reset_labels: 'Скинути всі тексти', relay_timeout: 'Час перевірки реле (сек)', relay_timeout_desc: 'Час очікування підтвердження фактичного перемикання реле', min_target: 'Мінімальна цільова температура', min_target_desc: 'Нижня межа, нижче якої не можна встановити цільову температуру', max_target: 'Максимальна цільова температура', max_target_desc: 'Верхня межа, вище якої не можна встановити цільову температуру', relay_warning: 'УВАГА: Стан реле не відповідає заданому!', programs_title: 'Опалювальні програми та розклад', eco_mode: 'Режим ЕКО', target_mode: 'Цільова', eco_temp: 'Еко температура', quick_eco: 'Швидкий режим ЕКО (таймер)', quick_eco_desc: 'Тимчасове зниження температури до ЕКО на вибраний час', add_program: '+ Додати програму', active_prog: 'Активна', use_prog: 'Використовувати цю програму', delete_prog: 'Видалити', all_comfort: 'Всі 24г Цільова', all_eco: 'Всі 24г Еко', day_night: 'День/Ніч', remaining: 'залишилось', off: 'Вимкнути', lbl_title: 'Заголовок картки', lbl_subtitle: 'Підзаголовок', lbl_outdoor: 'Температура на вулиці', lbl_wind: 'Вітер на вулиці', lbl_rain: 'Опади на вулиці', lbl_humidity: 'Вологість в кімнаті', lbl_scheme: 'Схема підключення', lbl_contact1: 'Контакт 1', lbl_contact2: 'Контакт 2'},
-  en: {render_error: 'Smart Heating card display error', power_grid: 'Powered by the grid', power_inverter: 'Powered by the inverter', power_off_at: 'Off', power_on_at: 'On', power_tomorrow: 'tomorrow', power_tpl_error: 'Inverter template error', stats_title: 'Daily Heating Statistics', prev_day: '◀ Prev Day', today: 'Today', c1_runtime: 'Contact #1 Runtime', cycles: 'Heating Cycles', temp_range: 'Temp Range', no_data: 'No history recorded for this day', boiler_info_title: 'Boiler Status', boiler_info_text: 'The boiler operates autonomously according to its internal heating curve. The contacts only grant permission to heat.', settings: 'SETTINGS', outdoor: 'Outdoor temperature', wind: 'Wind outside', rain: 'Precipitation', humidity: 'ROOM HUMIDITY', scheme: 'CONNECTION SCHEME', contact1: 'HA THERMOSTAT<br><small>SMART AUTO</small>', contact2: 'PROGRAMMER<br><small>TIMER DIAL</small>', language: 'LANGUAGE', locale: 'en-GB', wind_unit: 'm/s', alert_hint: 'Alert message: tap for details', c1_badge: 'HA', c2_badge: 'TIMER', alert_unavailable: "Contact #{n} entity ({id}) reports state '{state}'. Check the relay power supply or network.", alert_state_missing: 'not found', alert_mismatch: 'No feedback from {id} after the switch command (timeout {timeout}s). The state does not match the desired one.', weather_sunny: 'Sunny', weather_clear: 'Clear', weather_night: 'Clear', weather_partlycloudy: 'Partly cloudy', weather_cloudy: 'Cloudy', weather_overcast: 'Overcast', weather_rainy: 'Rain', weather_pouring: 'Heavy rain', weather_snowy: 'Snow', weather_sleet: 'Sleet', weather_fog: 'Fog', weather_hail: 'Hail', weather_thunder: 'Thunderstorm', weather_windy: 'Windy', weather_dry: 'No rain', hysteresis: 'QUICK SETTINGS', labels: 'TEXTS & LABELS', hysteresis_on: 'Turn-on hysteresis (delta)', hysteresis_off: 'Turn-off hysteresis (delta)', hyst_on_desc: 'Drop below target temperature before firing boiler', hyst_off_desc: 'Rise above target temperature before stopping boiler', temp_step: 'Target temperature step', temp_step_desc: 'Step used by the +/− buttons under the climate dial', labels_hint: 'Enter custom text or leave empty for default. The switch next to each field shows or hides that label.', reset_labels: 'Reset all labels', relay_timeout: 'Relay verification timeout (s)', relay_timeout_desc: 'Seconds to wait for physical switch confirmation before warning', min_target: 'Minimum target temperature', min_target_desc: 'Lower bound the target temperature cannot go below', max_target: 'Maximum target temperature', max_target_desc: 'Upper bound the target temperature cannot go above', relay_warning: 'WARNING: Relay state mismatch detected!', programs_title: 'Heating Schedules & Programs', eco_mode: 'Eco Mode', target_mode: 'Target', eco_temp: 'Eco temperature', quick_eco: 'Quick Eco Timer', quick_eco_desc: 'Temporary Eco mode for selected duration before returning to normal', add_program: '+ Add Program', active_prog: 'Active', use_prog: 'Use this program', delete_prog: 'Delete', all_comfort: 'All 24h Target', all_eco: 'All 24h Eco', day_night: 'Day/Night', remaining: 'remaining', off: 'Turn off', lbl_title: 'Card title', lbl_subtitle: 'Subtitle', lbl_outdoor: 'Outdoor temperature', lbl_wind: 'Wind outside', lbl_rain: 'Precipitation', lbl_humidity: 'Room humidity', lbl_scheme: 'Connection scheme', lbl_contact1: 'Contact 1', lbl_contact2: 'Contact 2'}};
+  uk: {render_error: 'Помилка відображення картки Smart Heating', power_grid: 'Живлення від мережі', power_inverter: 'Живлення від інвертора', power_off_at: 'Світло вимкнуть', power_on_at: 'Світло увімкнуть', power_at: 'о', power_tomorrow: 'завтра', unit_min: 'хв', unit_h: 'год', signal: 'Сигнал', alert_tip: 'Порада: перевірте живлення реле, якість сигналу бездротової мережі або перезапустіть відповідний модуль.', got_it: 'Зрозуміло', cancel: 'Скасувати', confirm: 'Підтвердити', unit_s: 'с', label_hide: 'Приховати підпис', label_show: 'Показати підпис', history_empty: 'Дані історії завантажуються або відсутні', alert_title: 'Аварія: Блок {n} (Контакт {n})', alert_default: 'Немає зв’язку або сталася помилка синхронізації з реле.', c1_on_title: 'Увімкнення Контакту 1', c1_off_title: 'Вимкнення Контакту 1', c1_on_msg: 'Увімкнути Контакт 1 (автоматичний термостат)? Котел працюватиме за температурою та гістерезисом.', c1_off_msg: 'Вимкнути Контакт 1 (автоматичний термостат)? Автоматичне керування за температурою буде вимкнено.', c1_on_both: 'Обидва контакти активні: термостат керує Контактом 1, а старий програматор працює паралельно через Контакт 2.', c1_on_only: 'Активний тільки Блок 1: котел керується за датчиком температури та гістерезисом.', c1_off_c2: 'Блок 1 вимкнено. Керування здійснюється тільки старим програматором через Контакт 2.', both_off: 'Обидва блоки вимкнені: режим очікування, котел не запускається.', c2_on_title: 'Увімкнення Контакту 2', c2_off_title: 'Вимкнення Контакту 2', c2_on_msg: 'Підключити лінію старого програматора через Контакт 2?', c2_off_msg: 'Відключити лінію старого програматора (Контакт 2)?', c2_on_both: 'Обидва контакти активні: старий програматор працює паралельно з автоматичним термостатом.', c2_on_only: 'Активний тільки Блок 2: котел керується виключно зовнішнім програматором, автоматика в режимі очікування.', c2_off_c1: 'Контакт 2 вимкнено. Керування тільки за автоматикою Контакту 1.', power_tpl_error: 'Помилка шаблону інвертора', stats_title: 'Добова статистика роботи', prev_day: '◀ Вчора', today: 'Сьогодні', c1_runtime: 'Час роботи контакту #1', cycles: 'Циклів запуску', temp_range: 'Діапазон t°', no_data: 'Немає даних за цей день', boiler_info_title: 'Статус котла', boiler_info_text: 'Котел працює автономно за власною внутрішньою логікою нагріву. Контакти лише надають дозвіл на запуск опалення.', settings: 'НАЛАШТУВАННЯ', outdoor: 'Температура на вулиці', wind: 'Вітер на вулиці', rain: 'Опади на вулиці', humidity: 'ВОЛОГІСТЬ В КІМНАТІ', scheme: 'СХЕМА ПІДКЛЮЧЕННЯ', contact1: 'ТЕРМОСТАТ ХА<br><small>АВТОМАТИКА</small>', contact2: 'ПРОГРАМАТОР<br><small>ТАЙМЕР</small>', language: 'МОВА', locale: 'uk-UA', wind_unit: 'м/с', alert_hint: 'Аварійне повідомлення: натисніть для деталей', c1_badge: 'ХА', c2_badge: 'ТАЙМЕР', alert_unavailable: "Сутність контакту #{n} ({id}) має статус '{state}'. Перевірте живлення реле або мережу.", alert_state_missing: 'не знайдено', alert_mismatch: 'Немає зворотного зв\'язку від {id} після команди перемикання (таймаут {timeout}с). Стан не відповідає бажаному.', weather_sunny: 'Ясно', weather_clear: 'Ясно', weather_night: 'Ясно', weather_partlycloudy: 'Мінлива хмарність', weather_cloudy: 'Хмарно', weather_overcast: 'Похмуро', weather_rainy: 'Дощ', weather_pouring: 'Злива', weather_snowy: 'Сніг', weather_sleet: 'Сніг з дощем', weather_fog: 'Туман', weather_hail: 'Град', weather_thunder: 'Гроза', weather_windy: 'Вітряно', weather_dry: 'Без опадів', hysteresis: 'ШВИДКІ НАЛАШТУВАННЯ', labels: 'НАЗВИ ТА ПІДПИСИ', hysteresis_on: 'Гістерезіс увімкнення (дельта)', hysteresis_off: 'Гістерезіс вимкнення (дельта)', hyst_on_desc: 'Дельта зниження температури для вмикання котла', hyst_off_desc: 'Дельта підвищення температури для вимикання котла', temp_step: 'Крок зміни цільової температури', temp_step_desc: 'Крок кнопок +/− цільової температури під колом клімата', labels_hint: 'Введіть власний текст або залиште порожнім для стандартного. Вимикач поруч приховує або показує підпис.', reset_labels: 'Скинути всі тексти', relay_timeout: 'Час перевірки реле (сек)', relay_timeout_desc: 'Час очікування підтвердження фактичного перемикання реле', min_target: 'Мінімальна цільова температура', min_target_desc: 'Нижня межа, нижче якої не можна встановити цільову температуру', max_target: 'Максимальна цільова температура', max_target_desc: 'Верхня межа, вище якої не можна встановити цільову температуру', relay_warning: 'УВАГА: Стан реле не відповідає заданому!', programs_title: 'Опалювальні програми та розклад', eco_mode: 'Режим ЕКО', target_mode: 'Цільова', eco_temp: 'Еко температура', quick_eco: 'Швидкий режим ЕКО (таймер)', quick_eco_desc: 'Тимчасове зниження температури до ЕКО на вибраний час', add_program: '+ Додати програму', active_prog: 'Активна', use_prog: 'Використовувати цю програму', delete_prog: 'Видалити', all_comfort: 'Всі 24г Цільова', all_eco: 'Всі 24г Еко', day_night: 'День/Ніч', remaining: 'залишилось', off: 'Вимкнути', lbl_title: 'Заголовок картки', lbl_subtitle: 'Підзаголовок', lbl_outdoor: 'Температура на вулиці', lbl_wind: 'Вітер на вулиці', lbl_rain: 'Опади на вулиці', lbl_humidity: 'Вологість в кімнаті', lbl_scheme: 'Схема підключення', lbl_contact1: 'Контакт 1', lbl_contact2: 'Контакт 2'},
+  en: {render_error: 'Smart Heating card display error', power_grid: 'Powered by the grid', power_inverter: 'Powered by the inverter', power_off_at: 'Power goes off', power_on_at: 'Power comes back', power_at: 'at', power_tomorrow: 'tomorrow', unit_min: 'min', unit_h: 'h', signal: 'Signal', alert_tip: 'Tip: check the relay power supply, the wireless signal quality, or restart the module.', got_it: 'Got it', cancel: 'Cancel', confirm: 'Confirm', unit_s: 's', label_hide: 'Hide label', label_show: 'Show label', history_empty: 'History is loading or not available', alert_title: 'Alarm: Block {n} (Contact {n})', alert_default: 'No connection or the relay failed to synchronise.', c1_on_title: 'Turn on Contact 1', c1_off_title: 'Turn off Contact 1', c1_on_msg: 'Turn on Contact 1 (automatic thermostat)? The boiler will follow the temperature and hysteresis.', c1_off_msg: 'Turn off Contact 1 (automatic thermostat)? Automatic temperature control will be disabled.', c1_on_both: 'Both contacts active: the thermostat drives Contact 1 and the old programmer runs in parallel through Contact 2.', c1_on_only: 'Only Block 1 active: the boiler follows the temperature sensor and hysteresis.', c1_off_c2: 'Block 1 off. Only the old programmer controls the boiler through Contact 2.', both_off: 'Both blocks off: standby, the boiler does not start.', c2_on_title: 'Turn on Contact 2', c2_off_title: 'Turn off Contact 2', c2_on_msg: 'Connect the old programmer line through Contact 2?', c2_off_msg: 'Disconnect the old programmer line (Contact 2)?', c2_on_both: 'Both contacts active: the old programmer runs in parallel with the automatic thermostat.', c2_on_only: 'Only Block 2 active: the boiler is controlled by the external programmer only, automation on standby.', c2_off_c1: 'Contact 2 off. Control by Contact 1 automation only.', power_tpl_error: 'Inverter template error', stats_title: 'Daily Heating Statistics', prev_day: '◀ Prev Day', today: 'Today', c1_runtime: 'Contact #1 Runtime', cycles: 'Heating Cycles', temp_range: 'Temp Range', no_data: 'No history recorded for this day', boiler_info_title: 'Boiler Status', boiler_info_text: 'The boiler operates autonomously according to its internal heating curve. The contacts only grant permission to heat.', settings: 'SETTINGS', outdoor: 'Outdoor temperature', wind: 'Wind outside', rain: 'Precipitation', humidity: 'ROOM HUMIDITY', scheme: 'CONNECTION SCHEME', contact1: 'HA THERMOSTAT<br><small>SMART AUTO</small>', contact2: 'PROGRAMMER<br><small>TIMER DIAL</small>', language: 'LANGUAGE', locale: 'en-GB', wind_unit: 'm/s', alert_hint: 'Alert message: tap for details', c1_badge: 'HA', c2_badge: 'TIMER', alert_unavailable: "Contact #{n} entity ({id}) reports state '{state}'. Check the relay power supply or network.", alert_state_missing: 'not found', alert_mismatch: 'No feedback from {id} after the switch command (timeout {timeout}s). The state does not match the desired one.', weather_sunny: 'Sunny', weather_clear: 'Clear', weather_night: 'Clear', weather_partlycloudy: 'Partly cloudy', weather_cloudy: 'Cloudy', weather_overcast: 'Overcast', weather_rainy: 'Rain', weather_pouring: 'Heavy rain', weather_snowy: 'Snow', weather_sleet: 'Sleet', weather_fog: 'Fog', weather_hail: 'Hail', weather_thunder: 'Thunderstorm', weather_windy: 'Windy', weather_dry: 'No rain', hysteresis: 'QUICK SETTINGS', labels: 'TEXTS & LABELS', hysteresis_on: 'Turn-on hysteresis (delta)', hysteresis_off: 'Turn-off hysteresis (delta)', hyst_on_desc: 'Drop below target temperature before firing boiler', hyst_off_desc: 'Rise above target temperature before stopping boiler', temp_step: 'Target temperature step', temp_step_desc: 'Step used by the +/− buttons under the climate dial', labels_hint: 'Enter custom text or leave empty for default. The switch next to each field shows or hides that label.', reset_labels: 'Reset all labels', relay_timeout: 'Relay verification timeout (s)', relay_timeout_desc: 'Seconds to wait for physical switch confirmation before warning', min_target: 'Minimum target temperature', min_target_desc: 'Lower bound the target temperature cannot go below', max_target: 'Maximum target temperature', max_target_desc: 'Upper bound the target temperature cannot go above', relay_warning: 'WARNING: Relay state mismatch detected!', programs_title: 'Heating Schedules & Programs', eco_mode: 'Eco Mode', target_mode: 'Target', eco_temp: 'Eco temperature', quick_eco: 'Quick Eco Timer', quick_eco_desc: 'Temporary Eco mode for selected duration before returning to normal', add_program: '+ Add Program', active_prog: 'Active', use_prog: 'Use this program', delete_prog: 'Delete', all_comfort: 'All 24h Target', all_eco: 'All 24h Eco', day_night: 'Day/Night', remaining: 'remaining', off: 'Turn off', lbl_title: 'Card title', lbl_subtitle: 'Subtitle', lbl_outdoor: 'Outdoor temperature', lbl_wind: 'Wind outside', lbl_rain: 'Precipitation', lbl_humidity: 'Room humidity', lbl_scheme: 'Connection scheme', lbl_contact1: 'Contact 1', lbl_contact2: 'Contact 2'}};
 const SH_CLAMP = (value, min, max, fallback) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
@@ -220,7 +220,7 @@ class SmartHeatingCard extends HTMLElement {
   }
   getCardSize(){return 9;}
   /* Re-render only when a watched entity actually changed: `hass` is replaced on every state update in HA. */
-  _watchedEntities(){return [this.config?.entity,this.config?.switch_1,this._hass?.states?.[this.config?.entity]?.attributes?.switch_1,this.config?.switch_2,this._hass?.states?.[this.config?.entity]?.attributes?.switch_2,this.config?.weather,this.config?.humidity,this.config?.outdoor_temperature,this.config?.wind,this.config?.precipitation].filter(Boolean);}
+  _watchedEntities(){return [this.config?.entity,this.config?.switch_1,this._hass?.states?.[this.config?.entity]?.attributes?.switch_1,this.config?.switch_2,this._hass?.states?.[this.config?.entity]?.attributes?.switch_2,this.config?.weather,this.config?.humidity,this.config?.outdoor_temperature,this.config?.wind,this.config?.precipitation,this.config?.signal_entity,this._signalAuto?.id].filter(Boolean);}
   _shouldRender(previous,next){if(!previous||!next||!this.config)return true;return this._watchedEntities().some(id=>previous.states?.[id]!==next.states?.[id]);}
   _tickClock(){if(!this.shadowRoot||(typeof document!=='undefined'&&document.hidden))return;const lang=this._language(),locale=SH_DICT[lang]?.locale||'uk-UA',now=new Date();const date=this.shadowRoot.querySelector('.clock .date'),time=this.shadowRoot.querySelector('.clock-time');if(date)date.textContent=now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase();if(time)time.textContent=now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});}
   _language(){const saved=SH_READ_STORE(SH_LANG_KEY);if(saved)return saved;
@@ -237,6 +237,20 @@ class SmartHeatingCard extends HTMLElement {
   _unitOf(name){const id=this.config?.[name],s=this.state(id);return s?.attributes?.unit_of_measurement||'';}
   _weatherValues(){const weather=this.state(this.config?.weather);const a=weather?.attributes||{};const unavailable=!weather||SH_UNAVAILABLE.includes(weather.state);const value=(v,fallback='—')=>v!==undefined&&v!==null&&v!==''?v:fallback;return {state:unavailable?'—':weather.state,temperature:value(a.temperature),wind:value(a.wind_speed),windUnit:value(a.wind_speed_unit,''),precipitation:value(a.precipitation)};}
 
+  _autoSignalEntity() {
+    const entity = this.config?.entity;
+    if (!entity || !this._hass?.states) return null;
+    if (this._signalAuto && this._signalAuto.entity === entity && (this._signalAuto.id === null || this._hass.states[this._signalAuto.id])) {
+      if (this._signalAuto.id !== null || this._signalAuto.count === Object.keys(this._hass.states).length) return this._signalAuto.id;
+    }
+    const base = entity.split('.')[1] || '';
+    let found = null;
+    for (const [id, st] of Object.entries(this._hass.states)) {
+      if (id.startsWith('sensor.') && (id.includes(base) || base.includes(id.replace('sensor.', ''))) && (id.includes('rssi') || id.includes('wifi') || id.includes('signal')) && !isNaN(parseFloat(st.state))) { found = id; break; }
+    }
+    this._signalAuto = { entity, id: found, count: Object.keys(this._hass.states).length };
+    return found;
+  }
   _getSignalInfo(c, a) {
     let val = null;
     let unit = 'dBm';
@@ -254,23 +268,17 @@ class SmartHeatingCard extends HTMLElement {
       }
     }
     if (val === null || isNaN(val)) {
-      // Auto-detect related wifi sensor if available
-      if (this.config.entity && this._hass) {
-        const base = this.config.entity.split('.')[1] || '';
-        for (const [id, s] of Object.entries(this._hass.states)) {
-          if (id.startsWith('sensor.') && (id.includes(base) || base.includes(id.replace('sensor.', ''))) && (id.includes('rssi') || id.includes('wifi') || id.includes('signal'))) {
-            const parsed = parseFloat(s.state);
-            if (!isNaN(parsed)) {
-              val = parsed;
-              unit = s.attributes.unit_of_measurement || 'dBm';
-              break;
-            }
-          }
-        }
+      // Auto-detect a related wifi sensor once per climate entity (not on every render).
+      const sid = this._autoSignalEntity();
+      const s = sid ? this._hass.states[sid] : null;
+      const parsed = s ? parseFloat(s.state) : NaN;
+      if (!isNaN(parsed)) {
+        val = parsed;
+        unit = s.attributes.unit_of_measurement || 'dBm';
       }
     }
     if (val === null || isNaN(val)) {
-      return { bars: 4, color: '#10b981', title: 'Signal: 100% (OK)' };
+      return { bars: 4, color: '#10b981', title: `${this._t('signal')}: 100% (OK)` };
     }
     let bars = 4;
     let color = '#10b981';
@@ -293,7 +301,7 @@ class SmartHeatingCard extends HTMLElement {
       else if (val > 0) { bars = 1; color = '#ef4444'; }
       else { bars = 0; color = '#64748b'; }
     }
-    return { bars, color, title: `Signal: ${val} ${unit}` };
+    return { bars, color, title: `${this._t('signal')}: ${val} ${unit}` };
   }
 
   _getPrograms() {
@@ -360,6 +368,7 @@ class SmartHeatingCard extends HTMLElement {
     return Number.isFinite(v) ? v : 30.0;
   }
 
+  _t(key){const lang=this._language();return SH_DICT[lang]?.[key]??SH_DICT.uk[key];}
   safe(x){return String(x).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));}
   /* A render failure must never escape into Home Assistant (it would show the generic "Configuration error" and hide the cause). */
   render(){try{this._render();}catch(err){console.error('Smart Heating card: render failed',err);this._renderError(err);}}
@@ -450,13 +459,13 @@ class SmartHeatingCard extends HTMLElement {
     if(a.inverter_template){const inv=a.power_mode==='inverter';const pc=inv?'#facc15':'#22c55e';const tip=[tr(inv?'power_inverter':'power_grid'),powerErr?tr('power_tpl_error')+': '+powerErr:''].filter(Boolean).join(' · ');
       const svg=inv?'<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 10.5v3"/><path d="M11.5 8.6 8.6 12.4h3.2l-1.3 3.2 3.3-4h-3.1Z" fill="currentColor"/>':'<path d="M12 2.5 7 21.5M12 2.5l5 19M8.4 16h7.2M9.5 11.5h5M5 7.5h14M7 21.5h10"/>';
       powerIcon=`<span class="power-icon" title="${this.safe(tip)}" style="display:inline-flex;align-items:center;gap:2px;align-self:center;color:${pc};filter:drop-shadow(0 0 4px ${pc}88)"><svg viewBox="0 0 24 24" style="width:clamp(16px,2.8cqw,40px);height:clamp(16px,2.8cqw,40px);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round">${svg}</svg>${powerErr?'<span style="color:#ef4444;font-size:clamp(9px,1.5cqw,20px)">⚠</span>':''}</span>`;}
-    const nowMs=Date.now();const fmtPower=iso=>{const d=iso?new Date(iso):null;if(!d||isNaN(d)||d.getTime()<=nowMs)return '';const t=d.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();const diff=Math.round((day(d)-day(new Date(nowMs)))/86400000);return diff===0?t:diff===1?tr('power_tomorrow')+' '+t:d.toLocaleDateString(locale,{day:'2-digit',month:'2-digit'})+' '+t;};
-    const offAt=a.outage_entity?fmtPower(a.power_next_outage):'';const onAt=a.power_back_entity?fmtPower(a.power_back_at):'';
-    const powerTimes=[offAt?tr('power_off_at')+' '+offAt:'',onAt?tr('power_on_at')+' '+onAt:''].filter(Boolean).join(' · ');
-    const powerLine=powerTimes?`<div class="power-times" style="position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:calc(3px / (var(--climate-s,1) * var(--room-s,1)));white-space:nowrap;font:400 calc(10px / (var(--climate-s,1) * var(--room-s,1)))/1.2 Arial,Helvetica,sans-serif;letter-spacing:.3px;color:#94a3b8;text-shadow:0 1px 3px #000">${this.safe(powerTimes)}</div>`:'';
+    const nowMs=Date.now();const futureMs=iso=>{const ms=iso?new Date(iso).getTime():NaN;return Number.isFinite(ms)&&ms>nowMs?ms:null;};const fmtPower=ms=>{const d=new Date(ms);const t=tr('power_at')+' '+d.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();const diff=Math.round((day(d)-day(new Date(nowMs)))/86400000);return diff===0?t:diff===1?tr('power_tomorrow')+' '+t:d.toLocaleDateString(locale,{day:'2-digit',month:'2-digit'})+' '+t;};
+    /* Only the nearest upcoming event: "power goes off at …" or "power comes back at …". */
+    const offMs=a.outage_entity?futureMs(a.power_next_outage):null;const onMs=a.power_back_entity?futureMs(a.power_back_at):null;const nextOff=offMs!==null&&(onMs===null||offMs<=onMs);
+    const powerTimes=nextOff?tr('power_off_at')+' '+fmtPower(offMs):onMs!==null?tr('power_on_at')+' '+fmtPower(onMs):'';
+    const powerLine=powerTimes?`<div class="power-times" style="position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:calc(2px / (var(--climate-s,1) * var(--room-s,1)));white-space:nowrap;font:400 calc(5px / (var(--climate-s,1) * var(--room-s,1)))/1.2 Arial,Helvetica,sans-serif;letter-spacing:.3px;color:#94a3b8;text-shadow:0 1px 3px #000">${this.safe(powerTimes)}</div>`:'';
     const now=new Date();const date=now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase(),time=now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});
     this.shadowRoot.innerHTML=`<style>
-      @font-face{font-family:'7segment';src:url('data:font/woff;base64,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') format('woff'),url('/hacsfiles/ha-smart-heating/fonts/7segment.woff') format('woff');font-display:block}
       :host{display:block;width:100%;max-width:100%;overflow:visible;color:#eef2f8;font-family:Arial,Helvetica,sans-serif;--orange:#ff9418;--silver:#d8dee6;--muted:#b7c1cf}
       ha-card{container-type:size;position:relative;display:block;width:100%;max-width:100%;aspect-ratio:var(--card-ratio,1.5);box-sizing:border-box;padding:0;overflow:hidden;border-radius:var(--card-radius,27px);border:1px solid #52606b;background:linear-gradient(145deg,#172027 0%,#080e12 42%,#121b21 100%);box-shadow:0 20px 45px #000d,inset 0 1px #ffffff40,inset 0 -4px 14px #000;}
       .device{box-sizing:border-box;position:absolute;inset:0;width:100%;height:100%;min-height:0;display:flex;flex-direction:column;padding:clamp(7px,1.15cqw,17px) clamp(7px,1.15cqw,17px) clamp(6px,.9cqw,13px);border-radius:var(--card-radius,27px);background:linear-gradient(150deg,#243139 0%,#10181d 17%,#080d11 72%,#1a242b 100%);box-shadow:inset 0 0 0 2px #060a0d,inset 0 0 0 4px #ffffff0b,inset 0 0 20px #000;}
@@ -556,9 +565,9 @@ ha-card{--ui-scale:clamp(.01,min(calc(100cqw / 600px),calc(100cqh / (600px / var
     <span style="font-size:22px">⚠️</span><span>${this.safe(this._alertDialog.title)}</span>
   </div>
   <div style="font-size:13px;line-height:1.5;color:#e2e8f0;background:#1e293b;padding:12px;border-radius:8px;border-left:3px solid #ef4444;margin-bottom:16px">${this.safe(this._alertDialog.message)}</div>
-  <div style="font-size:11px;color:#94a3b8;margin-bottom:16px">Порада: перевірте живлення реле, якість сигналу бездротової мережі або перезапустіть відповідний модуль.</div>
+  <div style="font-size:11px;color:#94a3b8;margin-bottom:16px">${tr('alert_tip')}</div>
   <div style="display:flex;justify-content:flex-end">
-    <button class="alert-ok" style="padding:7px 18px;border-radius:8px;background:#ef4444;border:none;color:#fff;font-weight:600;cursor:pointer">Зрозуміло</button>
+    <button class="alert-ok" style="padding:7px 18px;border-radius:8px;background:#ef4444;border:none;color:#fff;font-weight:600;cursor:pointer">${tr('got_it')}</button>
   </div>
 </section></div>` : ''}${this._scheduleOpen ? `<div class="modal-backdrop schedule-backdrop" style="z-index:1050;padding:12px"><section class="modal" tabindex="-1" style="max-width:540px;width:100%;max-height:92vh;overflow-y:auto;background:#0d1419;border:1px solid #2d3b45;box-shadow:0 12px 36px #000e;border-radius:14px;padding:16px 18px">
   <button class="modal-close schedule-close" style="top:12px;right:14px">×</button>
@@ -570,16 +579,16 @@ ha-card{--ui-scale:clamp(.01,min(calc(100cqw / 600px),calc(100cqh / (600px / var
   <div style="background:#142028;border:1px solid #233440;border-radius:10px;padding:12px 14px;margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
       <b style="color:#10b981;font-size:13px;display:flex;align-items:center;gap:5px"><span>🌱</span> ${tr('quick_eco')}</b>
-      <span style="font-size:11px;color:${ecoTimerActive ? '#10b981' : '#64748b'};font-weight:600">${ecoTimerActive ? (tr('remaining') + ': ' + ecoRemainingMin + ' хв') : tr('off')}</span>
+      <span style="font-size:11px;color:${ecoTimerActive ? '#10b981' : '#64748b'};font-weight:600">${ecoTimerActive ? (tr('remaining') + ': ' + ecoRemainingMin + ' ' + tr('unit_min')) : tr('off')}</span>
     </div>
     <div style="font-size:11px;color:#94a3b8;margin-bottom:10px">${tr('quick_eco_desc')}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="sh-eco-btn ${ecoTimerActive ? '' : 'active'}" data-eco-timer="0" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:${ecoTimerActive ? '#1e293b' : '#10b98122'};color:${ecoTimerActive ? '#94a3b8' : '#10b981'};cursor:pointer;font-size:11px">${tr('off')}</button>
-      <button class="sh-eco-btn" data-eco-timer="30" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">30 хв</button>
-      <button class="sh-eco-btn" data-eco-timer="60" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">1 год</button>
-      <button class="sh-eco-btn" data-eco-timer="120" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">2 год</button>
-      <button class="sh-eco-btn" data-eco-timer="240" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">4 год</button>
-      <button class="sh-eco-btn" data-eco-timer="480" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">8 год</button>
+      <button class="sh-eco-btn" data-eco-timer="30" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">30 ${tr('unit_min')}</button>
+      <button class="sh-eco-btn" data-eco-timer="60" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">1 ${tr('unit_h')}</button>
+      <button class="sh-eco-btn" data-eco-timer="120" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">2 ${tr('unit_h')}</button>
+      <button class="sh-eco-btn" data-eco-timer="240" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">4 ${tr('unit_h')}</button>
+      <button class="sh-eco-btn" data-eco-timer="480" style="padding:6px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:11px">8 ${tr('unit_h')}</button>
     </div>
   </div>
 
@@ -692,7 +701,7 @@ ${this._statsOpen ? `<div class="modal-backdrop stats-backdrop" style="z-index:1
     ℹ️ ${tr('stats_notice')}
   </div>
 </section></div>` : ''}
-${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-index:1100"><section class="modal" tabindex="-1" style="max-width:380px"><button class="modal-close confirm-cancel">×</button><div class="modal-title" style="color:var(--orange)">${this._confirmDialog.title}</div><div style="margin:14px 0 10px;font-size:clamp(12px,1.2cqw,16px);line-height:1.45;color:#d8e2ea">${this._confirmDialog.message}</div><div style="margin:10px 0 18px;padding:9px 12px;background:#ff8a0015;border-left:3px solid var(--orange);border-radius:6px;font-size:clamp(11px,1.05cqw,14px);color:#ffaa44;line-height:1.4">${this._confirmDialog.impact}</div><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button class="confirm-cancel" style="padding:8px 16px;border-radius:8px;border:1px solid #4f5d68;background:#182228;color:#c8d2dc;cursor:pointer;font-weight:600">Скасувати</button><button class="confirm-ok" style="padding:8px 18px;border-radius:8px;border:none;background:var(--orange);color:#0a1014;cursor:pointer;font-weight:700">Підтвердити</button></div></section></div>`:''}${this._menuOpen?`<div class="modal-backdrop"><section class="modal" tabindex="-1"><button class="modal-close">×</button><div class="modal-title">${tr('settings')}</div><div class="tabs">
+${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-index:1100"><section class="modal" tabindex="-1" style="max-width:380px"><button class="modal-close confirm-cancel">×</button><div class="modal-title" style="color:var(--orange)">${this._confirmDialog.title}</div><div style="margin:14px 0 10px;font-size:clamp(12px,1.2cqw,16px);line-height:1.45;color:#d8e2ea">${this._confirmDialog.message}</div><div style="margin:10px 0 18px;padding:9px 12px;background:#ff8a0015;border-left:3px solid var(--orange);border-radius:6px;font-size:clamp(11px,1.05cqw,14px);color:#ffaa44;line-height:1.4">${this._confirmDialog.impact}</div><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button class="confirm-cancel" style="padding:8px 16px;border-radius:8px;border:1px solid #4f5d68;background:#182228;color:#c8d2dc;cursor:pointer;font-weight:600">${tr('cancel')}</button><button class="confirm-ok" style="padding:8px 18px;border-radius:8px;border:none;background:var(--orange);color:#0a1014;cursor:pointer;font-weight:700">${tr('confirm')}</button></div></section></div>`:''}${this._menuOpen?`<div class="modal-backdrop"><section class="modal" tabindex="-1"><button class="modal-close">×</button><div class="modal-title">${tr('settings')}</div><div class="tabs">
 <div class="menu-section ${tab==='hysteresis'?'open':''}"><button data-menu-section="hysteresis" class="menu-head"><span>∿</span><b>${tr('hysteresis')}</b><i>${tab==='hysteresis'?'▲':'▼'}</i></button>${tab==='hysteresis'?`<div class="menu-body">
 <div class="sh-hyst-group">
   <div class="sh-hyst-label"><span>${tr('hysteresis_on')}</span><span class="sh-hyst-val" data-hyst-val="on">${Number(currentHOn).toFixed(1)} °C</span></div>
@@ -722,7 +731,7 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
   </div>
 </div>
 <div class="sh-hyst-group">
-  <div class="sh-hyst-label"><span>${tr('relay_timeout')}</span><span class="sh-hyst-val" data-relay-timeout-val>${Number(relayTimeoutVal).toFixed(0)} с</span></div>
+  <div class="sh-hyst-label"><span>${tr('relay_timeout')}</span><span class="sh-hyst-val" data-relay-timeout-val>${Number(relayTimeoutVal).toFixed(0)} ${tr('unit_s')}</span></div>
   <div class="sh-hyst-desc">${tr('relay_timeout_desc')}</div>
   <div class="sh-hyst-controls">
     <button class="sh-step-btn" data-relay-timeout-btn data-step="-1">−</button>
@@ -766,7 +775,7 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
   ].map(it=>`<div class="sh-field-row">
     <div class="sh-field-header">
       <span>${it.title}</span>
-      <button class="sh-toggle-btn ${isLabelOn(it.key)?'on':''}" data-label-toggle="${it.key}" type="button" title="${isLabelOn(it.key)?'Приховати підпис':'Показати підпис'}"><span class="sh-toggle-knob"></span></button>
+      <button class="sh-toggle-btn ${isLabelOn(it.key)?'on':''}" data-label-toggle="${it.key}" type="button" title="${isLabelOn(it.key)?tr('label_hide'):tr('label_show')}"><span class="sh-toggle-knob"></span></button>
     </div>
     <div class="sh-field-controls">
       <input type="text" class="sh-field-input" data-label-input="${it.key}" value="${this.safe(customLabels[it.key]||'')}" placeholder="${this.safe(String(it.def).replace(/<[^>]+>/g,' '))}" />
@@ -984,8 +993,8 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
         const contactNum = btn.dataset.alertContact;
         const msg = contactNum === '1' ? alert1 : alert2;
         this._alertDialog = {
-          title: `Аварія: Блок ${contactNum} (Контакт ${contactNum})`,
-          message: msg || 'Немає зв’язку або сталася помилка синхронізації з реле.'
+          title: this._t('alert_title').replaceAll('{n}', contactNum),
+          message: msg || this._t('alert_default')
         };
         this.render();
       });
@@ -1001,13 +1010,13 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
     root.querySelector('[data-scheme-toggle="1"]')?.addEventListener('click', () => {
       const willBeOn = !contact1On;
       const impact = willBeOn 
-        ? (contact2On ? 'Обидва контакти активні: термостат керує Контактом 1, а старий програматор працює паралельно через Контакт 2.' : 'Активний тільки Блок 1: котел керується за датчиком температури та гістерезисом.')
-        : (contact2On ? 'Блок 1 вимкнено. Керування здійснюється тільки старим програматором через Контакт 2.' : 'Обидва блоки вимкнені: режим очікування, котел не запускається.');
+        ? (contact2On ? this._t('c1_on_both') : this._t('c1_on_only'))
+        : (contact2On ? this._t('c1_off_c2') : this._t('both_off'));
       this._confirmDialog = {
-        title: willBeOn ? 'Увімкнення Контакту 1' : 'Вимкнення Контакту 1',
+        title: willBeOn ? this._t('c1_on_title') : this._t('c1_off_title'),
         message: willBeOn 
-          ? 'Увімкнути Контакт 1 (автоматичний термостат)? Котел працюватиме за температурою та гістерезисом.'
-          : 'Вимкнути Контакт 1 (автоматичний термостат)? Автоматичне керування за температурою буде вимкнено.',
+          ? this._t('c1_on_msg')
+          : this._t('c1_off_msg'),
         impact: impact,
         action: () => {
           this._visualContact1 = willBeOn;
@@ -1021,13 +1030,13 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
     root.querySelector('[data-scheme-toggle="2"]')?.addEventListener('click', () => {
       const willBeOn = !contact2On;
       const impact = willBeOn 
-        ? (contact1On ? 'Обидва контакти активні: старий програматор працює паралельно з автоматичним термостатом.' : 'Активний тільки Блок 2: котел керується виключно зовнішнім програматором, автоматика в режимі очікування.')
-        : (contact1On ? 'Контакт 2 вимкнено. Керування тільки за автоматикою Контакту 1.' : 'Обидва блоки вимкнені: режим очікування, котел не запускається.');
+        ? (contact1On ? this._t('c2_on_both') : this._t('c2_on_only'))
+        : (contact1On ? this._t('c2_off_c1') : this._t('both_off'));
       this._confirmDialog = {
-        title: willBeOn ? 'Увімкнення Контакту 2' : 'Вимкнення Контакту 2',
+        title: willBeOn ? this._t('c2_on_title') : this._t('c2_off_title'),
         message: willBeOn 
-          ? 'Підключити лінію старого програматора через Контакт 2?'
-          : 'Відключити лінію старого програматора (Контакт 2)?',
+          ? this._t('c2_on_msg')
+          : this._t('c2_off_msg'),
         impact: impact,
         action: () => {
           this._visualContact2 = willBeOn;
@@ -1096,7 +1105,7 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
     };
     root.querySelectorAll('[data-relay-timeout-slider]').forEach(sl=>{
       sl.addEventListener('pointerdown',()=>{this._activeSliderDragging=true;});
-      sl.addEventListener('input',e=>{const d=root.querySelector('[data-relay-timeout-val]');if(d)d.textContent=Math.round(Number(e.target.value))+' с';});
+      sl.addEventListener('input',e=>{const d=root.querySelector('[data-relay-timeout-val]');if(d)d.textContent=Math.round(Number(e.target.value))+' '+this._t('unit_s');});
       sl.addEventListener('change',e=>{this._activeSliderDragging=false;applyRelayTimeout(e.target.value);});
       sl.addEventListener('pointerup',()=>{this._activeSliderDragging=false;});
     });
@@ -1187,8 +1196,8 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
       const nowVis=!(cur[key]!==false);
       cur[key]=nowVis;
       SH_SET_STORE_JSON('smart_heating_labels_visible',cur);
-      if(nowVis){btn.classList.add('on');btn.title='Приховати підпис';}
-      else{btn.classList.remove('on');btn.title='Показати підпис';}
+      if(nowVis){btn.classList.add('on');btn.title=this._t('label_hide');}
+      else{btn.classList.remove('on');btn.title=this._t('label_show');}
       updateLabelVis(key,nowVis);
     }));
     root.querySelector('[data-reset-labels]')?.addEventListener('click',()=>{
@@ -1248,6 +1257,14 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
 
   async _fetchHistoryForStats(dateStr) {
     if (!this._hass || !dateStr) return;
+    this._statsRequested = dateStr;
+    const n = new Date(), todayStr = `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
+    this._statsCache = this._statsCache || {};
+    if (dateStr !== todayStr && this._statsCache[dateStr]) {
+      this._statsHistory = this._statsCache[dateStr];
+      this.render();
+      return;
+    }
     try {
       const parts = dateStr.split('-');
       const start = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 0, 0, 0);
@@ -1264,6 +1281,12 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
         minimal_response: false,
         no_attributes: false
       });
+      if (this._statsRequested !== dateStr) return;
+      if (dateStr !== todayStr) {
+        const keys = Object.keys(this._statsCache);
+        if (keys.length >= 7) delete this._statsCache[keys[0]];
+        this._statsCache[dateStr] = res;
+      }
       this._statsHistory = res;
       this.render();
     } catch (err) {
@@ -1272,10 +1295,10 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
   }
 
   _calcC1Runtime(history) {
-    if (!history) return '0 хв';
+    if (!history) return `0 ${this._t('unit_min')}`;
     const c1Id = this._contact1EntityId();
     const states = (c1Id && history[c1Id]) ? history[c1Id] : [];
-    if (!states.length) return '0 хв';
+    if (!states.length) return `0 ${this._t('unit_min')}`;
     let totalMs = 0;
     let onStart = null;
     for (const pt of states) {
@@ -1293,7 +1316,8 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
     const mins = Math.round(totalMs / 60000);
     const hrs = Math.floor(mins / 60);
     const remMins = mins % 60;
-    return hrs > 0 ? `${hrs} год ${remMins} хв` : `${remMins} хв`;
+    const m = this._t('unit_min'), h = this._t('unit_h');
+    return hrs > 0 ? `${hrs} ${h} ${remMins} ${m}` : `${remMins} ${m}`;
   }
 
   _calcC1Cycles(history) {
@@ -1417,7 +1441,7 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
       const pathD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.t).toFixed(1)} ${yOf(p.v).toFixed(1)}`).join(' ');
       tempSvg = `<path d="${pathD}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`;
     } else {
-      tempSvg = `<text x="${W/2}" y="${H/2}" fill="#475569" font-size="12" text-anchor="middle">Дані історії завантажуються або відсутні</text>`;
+      tempSvg = `<text x="${W/2}" y="${H/2}" fill="#475569" font-size="12" text-anchor="middle">${this._t('history_empty')}</text>`;
     }
 
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="none">

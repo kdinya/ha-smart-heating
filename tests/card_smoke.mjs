@@ -336,14 +336,21 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   const ph = pc.shadowRoot.innerHTML;
   if (!ph.includes('power-icon') || !ph.includes('Живлення від інвертора')) throw new Error('inverter icon missing');
   const times = pc.shadowRoot.querySelector('.power-times');
-  if (!times || !times.textContent.includes('Вимкнення завтра 08:00') || times.textContent.includes('Увімкнення')) throw new Error('power times wrong: ' + (times && times.textContent));
+  if (!times || times.textContent !== 'Світло вимкнуть завтра о 08:00') throw new Error('power times wrong: ' + (times && times.textContent));
   const normal = card.shadowRoot.innerHTML;
   if (normal.includes('power-icon') || normal.includes('power-times')) throw new Error('power UI shown without settings');
   const gridHass = { ...powerHass, states: { ...powerHass.states, 'climate.smart_heating': { ...powerHass.states['climate.smart_heating'], attributes: { ...powerHass.states['climate.smart_heating'].attributes, power_mode: 'normal', power_back_at: inH(30) } } } };
   pc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
   pc.hass = gridHass;
   if (!pc.shadowRoot.innerHTML.includes('Powered by the grid')) throw new Error('grid icon missing');
-  if (!pc.shadowRoot.querySelector('.power-times').textContent.includes('On ')) throw new Error('power back time missing');
+  // power back in 30 min, outage tomorrow: only the nearest event is shown
+  const backText = pc.shadowRoot.querySelector('.power-times').textContent;
+  if (!backText.startsWith('Power comes back at ') || backText.includes('off')) throw new Error('power back time wrong: ' + backText);
+  const offFirst = { ...gridHass, states: { ...gridHass.states, 'climate.smart_heating': { ...gridHass.states['climate.smart_heating'], attributes: { ...gridHass.states['climate.smart_heating'].attributes, power_next_outage: inH(10), power_back_at: inH(130) } } } };
+  pc.hass = offFirst;
+  const offText = pc.shadowRoot.querySelector('.power-times').textContent;
+  if (!offText.startsWith('Power goes off at ') || offText.includes('back')) throw new Error('nearest outage wrong: ' + offText);
+  if (!pc.shadowRoot.querySelector('.power-times').getAttribute('style').includes('calc(5px')) throw new Error('power line font should be 5px');
   const pe = document.createElement('smart-heating-card-editor');
   document.body.appendChild(pe);
   pe.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
@@ -360,6 +367,68 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   const last = calls[calls.length - 1];
   if (calls.length !== before + 1 || last[1] !== 'set_power_outage' || last[2].inverter_template !== '{{ 1 > 0 }}' || 'outage_now_entity' in last[2]) throw new Error('power settings not saved');
   if (pe.config.outage_pre_off_min !== undefined) throw new Error('power settings leaked into the card config');
+}
+
+// stage 3: editor sections are unique (the "outdoor temperature" block must not be duplicated)
+{
+  const ids = [...editor.shadowRoot.querySelectorAll('[data-section]')].map(b => b.dataset.section);
+  if (new Set(ids).size !== ids.length) throw new Error('duplicate editor sections: ' + ids.join(','));
+}
+
+// stage 3: no base64 font in the shadow CSS (it lives once in document.head), units are translated
+{
+  const u = document.createElement('smart-heating-card');
+  document.body.appendChild(u);
+  u.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  u.hass = hass;
+  if (u.shadowRoot.innerHTML.includes('data:font/woff')) throw new Error('font is still inlined in the shadow CSS');
+  if (!document.getElementById('smart-heating-7segment-font')) throw new Error('global 7-segment font missing');
+  u._scheduleOpen = true; u.render();
+  if (/\d (хв|год)</.test(u.shadowRoot.innerHTML)) throw new Error('Ukrainian units shown in English');
+  if (u._calcC1Runtime(null) !== '0 min') throw new Error('runtime units not translated: ' + u._calcC1Runtime(null));
+}
+
+// stage 3: the auto-detected signal sensor is looked up once, not on every render
+{
+  const sigHass = { ...hass, states: { ...hass.states, 'sensor.smart_heating_rssi': { state: '-60', attributes: { unit_of_measurement: 'dBm' } } } };
+  const sc = document.createElement('smart-heating-card');
+  document.body.appendChild(sc);
+  sc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  sc.hass = sigHass;
+  if (sc._signalAuto?.id !== 'sensor.smart_heating_rssi') throw new Error('signal sensor not detected');
+  if (!sc._watchedEntities().includes('sensor.smart_heating_rssi')) throw new Error('signal sensor is not watched');
+  let scans = 0; const orig = Object.entries; Object.entries = (o) => { if (o === sigHass.states) scans++; return orig(o); };
+  try { sc.render(); sc.render(); } finally { Object.entries = orig; }
+  if (scans) throw new Error('hass.states scanned on render: ' + scans);
+}
+
+// stage 3: statistics of a finished day are fetched once
+{
+  let ws = 0;
+  const stHass = { ...hass, callWS: () => { ws++; return Promise.resolve({}); } };
+  const sc = document.createElement('smart-heating-card');
+  document.body.appendChild(sc);
+  sc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  sc.hass = stHass;
+  await sc._fetchHistoryForStats('2026-01-01');
+  await sc._fetchHistoryForStats('2026-01-01');
+  if (ws !== 1) throw new Error('past day history fetched ' + ws + ' times');
+}
+
+// stage 3: dialogs and statistics render translated text without errors
+{
+  const d = document.createElement('smart-heating-card');
+  document.body.appendChild(d);
+  d.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
+  d.hass = hass;
+  d._alertDialog = { title: 'A', message: 'B' }; d._confirmDialog = { title: 'C', message: 'D', impact: 'E', action: () => {} };
+  d._statsOpen = true; d._statsHistory = {}; d._menuOpen = true; d._menuTab = 'labels'; d.render();
+  const html = d.shadowRoot.innerHTML;
+  if (html.includes('display error')) throw new Error('dialog render failed');
+  for (const w of ['Got it', 'Cancel', 'Confirm', 'History is loading or not available']) if (!html.includes(w)) throw new Error('missing translated text: ' + w);
+  if (/[\u0400-\u04FF]/.test(html.replace(/data-popup-lang="uk"[^<]*<\/button>/, ''))) {
+    const m = html.match(/.{0,40}[\u0400-\u04FF]+.{0,20}/); throw new Error('Ukrainian text in English card: ' + m[0]);
+  }
 }
 
 // a render failure must not escape setConfig/hass (HA would show only "Configuration error")
