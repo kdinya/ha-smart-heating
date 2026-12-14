@@ -8,7 +8,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from test_stage2 import CL, setup  # noqa: F401  (copied next to this file by the README steps)
 
 NEXT = "sensor.next_outage"
-NOW = "binary_sensor.outage_now"
+BACK = "sensor.power_back"
 VOLT = "sensor.voltage"
 TPL = "{{ states('sensor.voltage') | float(0) > 230 }}"
 
@@ -30,10 +30,10 @@ async def _tick(hass, freezer, minutes):
 async def _start(hass, room="20.0", outage_in_min=30, template=False, contact_2=True):
     mock_restore_cache(hass, [State(CL, "heat", {"temperature": 22.5})])
     at = dt_util.utcnow() + timedelta(minutes=outage_in_min)
-    e, r = await setup(hass, room=room, states={NEXT: (at.isoformat(),), NOW: ("off",), VOLT: ("220",)})
+    e, r = await setup(hass, room=room, states={NEXT: (at.isoformat(),), BACK: ((at + timedelta(hours=4)).isoformat(),), VOLT: ("220",)})
     if contact_2:
         await hass.services.async_call("smart_heating", "set_contact", {"entity_id": CL, "contact_2": True}, blocking=True)
-    settings = {"entity_id": CL, "outage_entity": NEXT, "outage_now_entity": NOW,
+    settings = {"entity_id": CL, "outage_entity": NEXT, "power_back_entity": BACK,
                 "outage_pre_off_min": 10, "outage_resume_min": 15}
     if template:
         settings["inverter_template"] = TPL
@@ -43,7 +43,7 @@ async def _start(hass, room="20.0", outage_in_min=30, template=False, contact_2=
 
 
 async def test_off_before_outage_then_back(hass: HomeAssistant, freezer):
-    e, r, at = await _start(hass)
+    e, r, at = await _start(hass, template=True)
     assert _relays(hass) == ("on", "on")
     await _tick(hass, freezer, 21)  # 9 min before the outage
     a = hass.states.get(CL).attributes
@@ -51,11 +51,11 @@ async def test_off_before_outage_then_back(hass: HomeAssistant, freezer):
     assert a["power_mode"] == "pre_outage" and _relays(hass) == ("off", "off")
     assert a["contact_2_enabled"] is True and a["contact_2_effective"] is False  # setting kept
     # the outage happens; the sensor moves on to the next outage
-    hass.states.async_set(NOW, "on"); hass.states.async_set(NEXT, (at + timedelta(hours=4)).isoformat())
+    hass.states.async_set(VOLT, "235"); hass.states.async_set(NEXT, (at + timedelta(hours=8)).isoformat())
     await _tick(hass, freezer, 12)
-    assert hass.states.get(CL).attributes["power_mode"] == "outage" and _relays(hass) == ("off", "off")
+    assert hass.states.get(CL).attributes["power_mode"] == "inverter" and _relays(hass) == ("off", "off")
     await _tick(hass, freezer, 60)
-    hass.states.async_set(NOW, "off"); await hass.async_block_till_done()
+    hass.states.async_set(VOLT, "220"); await hass.async_block_till_done()
     print("BACK", _relays(hass), hass.states.get(CL).attributes["power_mode"])
     assert hass.states.get(CL).attributes["power_mode"] == "normal" and _relays(hass) == ("on", "on")
 
@@ -119,11 +119,10 @@ async def test_inverter_true_false_and_manual(hass: HomeAssistant, freezer):
 
 
 async def test_schedule_says_outage_but_grid_is_there(hass: HomeAssistant, freezer):
-    # With an inverter template the template decides: outage_now=on with grid present
-    # resumes after outage_resume_min (seen in the live HA on 2026-12-14).
+    # The template decides: the schedule says outage but the voltage is the
+    # grid's, so work resumes after outage_resume_min (live HA, 2026-12-14).
     e, r, at = await _start(hass, template=True)
     await _tick(hass, freezer, 25)
-    hass.states.async_set(NOW, "on"); await hass.async_block_till_done()
     assert hass.states.get(CL).attributes["power_mode"] == "pre_outage"
     await _tick(hass, freezer, 21)
     assert hass.states.get(CL).attributes["power_mode"] == "normal" and _relays(hass) == ("on", "on")
@@ -137,6 +136,24 @@ async def test_device_button_during_pause(hass: HomeAssistant, freezer):
     hass.states.async_set("switch.relay2", "on"); await hass.async_block_till_done()
     hass.states.async_set("switch.relay1", "on"); await hass.async_block_till_done()
     assert _relays(hass) == ("on", "on")
+    a = hass.states.get(CL).attributes
+    assert a["contact_1_effective"] is True and a["contact_1_enabled"] is True
+    # pressed again: off, and the card's contact 1 button shows off
+    d._switch_1_cmd_time = 0.0
+    hass.states.async_set("switch.relay1", "off"); await hass.async_block_till_done()
+    a = hass.states.get(CL).attributes
+    assert _relays(hass)[0] == "off" and a["contact_1_enabled"] is False and a["contact_1_effective"] is False
+
+
+async def test_card_times_attributes(hass: HomeAssistant, freezer):
+    e, r, at = await _start(hass, template=True)
+    a = hass.states.get(CL).attributes
+    assert dt_util.parse_datetime(a["power_next_outage"]) == at.replace(microsecond=at.microsecond)
+    assert dt_util.parse_datetime(a["power_back_at"]) == at + timedelta(hours=4)
+    assert a["power_back_entity"] == BACK and "outage_now_entity" not in a
+    # the power back time moves: the card gets the new time at once
+    hass.states.async_set(BACK, (at + timedelta(hours=5)).isoformat()); await hass.async_block_till_done()
+    assert dt_util.parse_datetime(hass.states.get(CL).attributes["power_back_at"]) == at + timedelta(hours=5)
 
 
 async def test_restart_mid_window_keeps_pause_and_manual(hass: HomeAssistant, freezer):

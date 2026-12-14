@@ -15,7 +15,7 @@ class PowerContractTests(unittest.TestCase):
     def test_service_registered_and_documented(self):
         self.assertIn('"set_power_outage"', INIT)
         self.assertIn("set_power_outage:", SERVICES)
-        for field in ("outage_entity", "outage_now_entity", "outage_pre_off_min", "outage_resume_min", "inverter_template"):
+        for field in ("outage_entity", "power_back_entity", "outage_pre_off_min", "outage_resume_min", "inverter_template"):
             self.assertIn(field + ":", SERVICES)
             self.assertIn(f'"{field}"', COORD)
 
@@ -26,13 +26,19 @@ class PowerContractTests(unittest.TestCase):
 
     def test_settings_persisted_and_unrecorded(self):
         self.assertIn('"power_allow_1": self._power_allow_1', COORD)
-        for attr in ("inverter_template", "power_template_error", "power_outage_at"):
+        for attr in ("inverter_template", "power_template_error", "power_outage_at", "power_next_outage", "power_back_at"):
             self.assertIn(f'"{attr}",', CLIMATE)
 
-    def test_card_pill_and_both_languages(self):
-        self.assertIn("power-pill", CARD)
-        self.assertIn("power_inverter: 'Інвертор'", CARD)
-        self.assertIn("power_inverter: 'Inverter'", CARD)
+    def test_no_grid_monitor_entity(self):
+        for text in (COORD, INIT, SERVICES, CLIMATE, CARD):
+            self.assertNotIn("outage_now", text)
+
+    def test_card_icon_times_and_both_languages(self):
+        self.assertIn("power-icon", CARD)
+        self.assertIn("power-times", CARD)
+        self.assertNotIn("power-pill", CARD)
+        for key in ("power_grid", "power_inverter", "power_off_at", "power_on_at", "power_tomorrow"):
+            self.assertEqual(CARD.count(key + ": '"), 2, key)
 
 
 if __name__ == "__main__":

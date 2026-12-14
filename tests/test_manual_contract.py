@@ -12,7 +12,7 @@ class ManualContractTests(unittest.TestCase):
         self.assertIn("def _detect_manual_switch_1", COORD)
         self.assertIn("self._detect_manual_switch_1(old_state, new_state)", COORD)
         self.assertIn("desired_1 = self._desired_1()", COORD)
-        self.assertIn('"contact_1_manual"', CLIMATE)
+        self.assertNotIn("manual_on_1", COORD)
 
     def test_shutdown_job_before_stop_event(self):
         self.assertIn("async_add_shutdown_job(", COORD)
