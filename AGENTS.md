@@ -30,6 +30,13 @@
    - Git commits should be concise, following conventional commit format (`fix:`, `feat:`, `docs:`, `perf:`).
    - Commit author identity: `kdinya <tomchik2@gmail.com>`.
 
+5. **Live Home Assistant Verification**:
+   - When analyzing or editing the integration or the card, also inspect the user's live Home Assistant through the Home Assistant connector (MCP).
+   - Before changes: check the `smart_heating` config entry state, the current state and attributes of `climate.smart_heating_*` and related number/switch entities, their source sensors, and `system_log` entries for `smart_heating`.
+   - After changes are deployed: re-check attribute count and size, `last_updated` frequency, and new warnings/errors in the log.
+   - The connector does not expose Lovelace dashboard YAML; if the card configuration is needed, ask the user to paste it.
+   - Read-only by default: never call services, change entities or configuration in the user's Home Assistant without explicit permission.
+
 ---
 
 ## 2. Core Architecture & Strict Invariants
