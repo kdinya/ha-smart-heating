@@ -60,7 +60,7 @@ PY
 fi
 
 # 3. Fail fast if the repository contract is broken.
-python3 -m pytest tests/ -q
+python3 -m unittest discover tests
 
 # 4. Commit whatever changed and push main.
 if ! git diff --quiet; then
