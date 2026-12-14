@@ -61,6 +61,7 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
             "max_target_temperature",
             "shutdown_contact_1",
             "shutdown_contact_2",
+            "contact_1_manual",
             "hysteresis_on",
             "hysteresis_off",
             "contact_1_alert_entity",
