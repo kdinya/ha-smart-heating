@@ -242,6 +242,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _register_domain_services(hass)
     await data.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Fallback if the climate entity is disabled and never restores a state.
+    data.mark_restored()
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
 

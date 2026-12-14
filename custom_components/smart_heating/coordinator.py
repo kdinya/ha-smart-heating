@@ -11,7 +11,12 @@ from typing import Any, Callable
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+    async_track_time_change,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -111,6 +116,11 @@ def round_like_js_to_fixed(value: Any, digits: int) -> str | None:
         return value
 
 
+
+def _service_domain(entity_id: str) -> str:
+    """Domain whose turn_on/turn_off services drive the entity (switch, input_boolean, light...)."""
+    return entity_id.split(".", 1)[0] if "." in entity_id else "homeassistant"
+
 class SmartHeatingData:
     """State container shared by all entities of one heating device."""
 
@@ -204,6 +214,14 @@ class SmartHeatingData:
         self._listeners: list[Callable[[], None]] = []
         self.relay_warning_2: str | None = None
         self._display_cache: tuple[Any, ...] | None = None
+        # Stage 2.0: no relay is switched until the climate entity restored
+        # the previous mode (heat/off) after a restart.
+        self._restored: bool = False
+        self._published: Any = None
+        self._remove_hour_listener: Callable[[], None] | None = None
+        self._remove_eco_timer: Callable[[], None] | None = None
+        self._relay_check_1: Callable[[], None] | None = None
+        self._relay_check_2: Callable[[], None] | None = None
 
     # -- listener plumbing -------------------------------------------------
 
@@ -218,8 +236,32 @@ class SmartHeatingData:
         return _remove
 
     def _notify_listeners(self) -> None:
+        self._published = self._published_snapshot()
         for update_callback in list(self._listeners):
             update_callback()
+
+    def _published_snapshot(self) -> Any:
+        """Everything the entities expose; used to skip no-op notifications."""
+        room = self.room_temperature
+        return (
+            self.enabled,
+            self.heating,
+            round(room, 1) if room is not None else None,
+            self.attributes,
+        )
+
+    def _notify_if_changed(self) -> None:
+        """Notify the entities only when something they expose changed."""
+        if self._published_snapshot() != self._published:
+            self._notify_listeners()
+
+    @callback
+    def mark_restored(self) -> None:
+        """Called once the climate entity restored its previous state."""
+        if self._restored:
+            return
+        self._restored = True
+        self.evaluate()
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -236,6 +278,18 @@ class SmartHeatingData:
                             valid_p = self._validate_program_dict(str(pid), pdata)
                             if valid_p is not None:
                                 self.programs[str(pid)] = valid_p
+                    for key, low, high in (
+                        ("hysteresis_on", MIN_HYSTERESIS_ON, MAX_HYSTERESIS_ON),
+                        ("hysteresis_off", MIN_HYSTERESIS_OFF, MAX_HYSTERESIS_OFF),
+                        ("eco_temperature", MIN_ECO_TEMPERATURE, MAX_ECO_TEMPERATURE),
+                        ("relay_timeout", MIN_RELAY_TIMEOUT, MAX_RELAY_TIMEOUT),
+                        ("temp_step", MIN_TEMP_STEP, MAX_TEMP_STEP),
+                    ):
+                        if key in stored:
+                            try:
+                                setattr(self, key, clamp(float(stored[key]), low, high))
+                            except (TypeError, ValueError):
+                                pass
                     if "contact_1_enabled" in stored:
                         self.contact_1_enabled = bool(stored.get("contact_1_enabled"))
                     if "contact_2_enabled" in stored:
@@ -301,7 +355,56 @@ class SmartHeatingData:
             self._remove_listener = async_track_state_change_event(
                 self.hass, entity_ids, self._state_changed
             )
+        # Stage 2.1: the schedule switches target exactly at the top of the hour.
+        self._remove_hour_listener = async_track_time_change(
+            self.hass, self._on_hour_change, minute=0, second=0
+        )
         self.evaluate()
+
+    @callback
+    def _on_hour_change(self, _now: Any) -> None:
+        if self.active_program:
+            self.evaluate(only_if_changed=True)
+
+    @callback
+    def _on_eco_timer_end(self, _now: Any) -> None:
+        self._remove_eco_timer = None
+        self.evaluate()
+
+    def _cancel_eco_timer(self) -> None:
+        if self._remove_eco_timer:
+            self._remove_eco_timer()
+            self._remove_eco_timer = None
+
+    def _schedule_relay_check(self, contact: int) -> None:
+        """Stage 2.3: re-check relay feedback after relay_timeout even if no event arrives."""
+        if not self.hass:
+            return
+        attr = "_relay_check_1" if contact == 1 else "_relay_check_2"
+        cancel = getattr(self, attr)
+        if cancel:
+            cancel()
+
+        @callback
+        def _check(_now: Any) -> None:
+            setattr(self, attr, None)
+            if contact == 1:
+                self.evaluate(only_if_changed=True)
+            else:
+                self.sync_output()
+                self._notify_if_changed()
+
+        setattr(self, attr, async_call_later(self.hass, self.relay_timeout + 0.5, _check))
+
+    def _cancel_timers(self) -> None:
+        for attr in ("_remove_hour_listener", "_remove_eco_timer", "_relay_check_1", "_relay_check_2"):
+            cancel = getattr(self, attr, None)
+            if cancel:
+                try:
+                    cancel()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
 
     def _validate_program_dict(self, prog_id: str, pdata: Any) -> dict[str, Any] | None:
         """Validate program structure and ensure hours has exactly 24 elements (0 or 1)."""
@@ -339,6 +442,12 @@ class SmartHeatingData:
             "max_target_temperature": self.max_target_temperature,
             "shutdown_contact_1": self.shutdown_contact_1,
             "shutdown_contact_2": self.shutdown_contact_2,
+            # Stage 2.6: card settings survive restarts, not only climate restore.
+            "hysteresis_on": self.hysteresis_on,
+            "hysteresis_off": self.hysteresis_off,
+            "eco_temperature": self.eco_temperature,
+            "relay_timeout": self.relay_timeout,
+            "temp_step": self.temp_step,
         }
 
     def _async_save_store(self) -> None:
@@ -361,13 +470,13 @@ class SmartHeatingData:
             self.shutdown_contact_2 = valid
         self._async_save_store()
         self.evaluate()
-        self._notify_listeners()
 
     async def _async_execute_shutdown_failsafe(self) -> None:
         """Turn off configured contacts when Home Assistant stops."""
         if self._shutdown_executed:
             return
         self._shutdown_executed = True
+        self._cancel_timers()
         if self._remove_listener:
             try:
                 self._remove_listener()
@@ -407,6 +516,7 @@ class SmartHeatingData:
             self._remove_stop_listener()
             self._remove_stop_listener = None
         await self._async_execute_shutdown_failsafe()
+        self._cancel_timers()
         if self._remove_listener:
             self._remove_listener()
             self._remove_listener = None
@@ -423,27 +533,33 @@ class SmartHeatingData:
         old_state = data.get("old_state")
         new_state = data.get("new_state")
 
-        # Ignore identical state updates to prevent unnecessary evaluations
-        if old_state and new_state and old_state.state == new_state.state:
-            return
-
-        # Bidirectional sync for Contact 2 (switch_2):
+        state_same = bool(old_state and new_state and old_state.state == new_state.state)
         switch_2_id = self.get_config_or_option(CONF_SWITCH_2)
+        core_entities = {
+            self.get_config_or_option(CONF_ROOM_TEMPERATURE),
+            self.get_config_or_option(CONF_SWITCH_1),
+        }
+
         if switch_2_id and entity_id == switch_2_id:
+            if state_same:
+                return
+            # Stage 2.11: contact 2 is not part of the hysteresis; only mirror it.
             if new_state and new_state.state in ("on", "off"):
                 phys_on = (new_state.state == "on")
                 if self.contact_2_enabled != phys_on:
                     self.contact_2_enabled = phys_on
                     self._async_save_store()
-
-        core_entities = {
-            self.get_config_or_option(CONF_ROOM_TEMPERATURE),
-            self.get_config_or_option(CONF_SWITCH_1),
-            self.get_config_or_option(CONF_SWITCH_2),
-        }
-        if entity_id in core_entities:
-            self.evaluate()
+            self.sync_output()
+            self._notify_if_changed()
+        elif entity_id in core_entities:
+            # Attribute-only updates of the room sensor or relay do not matter here.
+            if state_same:
+                return
+            self.evaluate(only_if_changed=True)
         else:
+            # Stage 2.4: weather keeps its state (e.g. "sunny") while its
+            # temperature/wind attributes change, so attribute-only updates are
+            # not dropped here; the rounded display snapshot filters no-ops.
             # Weather, humidity, outdoor temp etc: no hysteresis re-evaluation, and
             # no entity update at all unless a value the card displays changed.
             snapshot = self._display_snapshot()
@@ -465,16 +581,26 @@ class SmartHeatingData:
             return None
 
     @callback
-    def evaluate(self) -> None:
-        if self._shutdown_executed:
-            return
+    def evaluate(self, only_if_changed: bool = False) -> None:
         """Re-read the room sensor, apply hysteresis and drive the output switch.
 
         If the room sensor is unavailable, heating is forced off rather than
         left at its last value: a stuck-on boiler with no working thermostat
         is a real hazard, an idle one is just an inconvenience.
+
+        ``only_if_changed`` (event-driven calls) skips the entity update when
+        nothing the entities expose changed.
         """
+        if self._shutdown_executed:
+            return
         self.room_temperature = self._read_float(CONF_ROOM_TEMPERATURE)
+        if not self._restored:
+            # Stage 2.0: wait for the restored heat/off mode before switching relays.
+            if only_if_changed:
+                self._notify_if_changed()
+            else:
+                self._notify_listeners()
+            return
         try:
             if not self.enabled or not self.contact_1_enabled:
                 self.heating = False
@@ -503,12 +629,15 @@ class SmartHeatingData:
                 self.heating = True
             self.sync_output()
         finally:
-            self._notify_listeners()
+            if only_if_changed:
+                self._notify_if_changed()
+            else:
+                self._notify_listeners()
 
     @callback
     def sync_output(self) -> None:
         """Push the desired state to both output switches, if configured."""
-        if self._shutdown_executed:
+        if self._shutdown_executed or not self._restored:
             return
         now = time.monotonic()
         cooldown = 2.0
@@ -534,11 +663,12 @@ class SmartHeatingData:
                             self._switch_1_last_sent_time = now
                             self.hass.async_create_task(
                                 self.hass.services.async_call(
-                                    "switch",
+                                    _service_domain(switch_1_id),
                                     "turn_on" if desired_1 == "on" else "turn_off",
                                     {"entity_id": switch_1_id},
                                 )
                             )
+                            self._schedule_relay_check(1)
                         if self.enabled and self.contact_1_enabled and (now - self._switch_1_requested_time) > self.relay_timeout:
                             self.relay_mismatch_1 = True
                             self.relay_warning = f"Switch 1 mismatch: expected {desired_1}, got {current_1.state}"
@@ -576,11 +706,12 @@ class SmartHeatingData:
                             self._switch_2_last_sent_time = now
                             self.hass.async_create_task(
                                 self.hass.services.async_call(
-                                    "switch",
+                                    _service_domain(switch_2_id),
                                     "turn_on" if desired_2 == "on" else "turn_off",
                                     {"entity_id": switch_2_id},
                                 )
                             )
+                            self._schedule_relay_check(2)
                         if (now - self._switch_2_requested_time) > self.relay_timeout:
                             self.relay_mismatch_2 = True
                             self.relay_warning_2 = f"Switch 2 mismatch: expected {desired_2}, got {current_2.state}"
@@ -681,11 +812,13 @@ class SmartHeatingData:
     def set_hysteresis_on(self, value: float) -> None:
         """Change the turn-on delta and re-evaluate."""
         self.hysteresis_on = clamp(float(value), MIN_HYSTERESIS_ON, MAX_HYSTERESIS_ON)
+        self._async_save_store()
         self.evaluate()
 
     def set_hysteresis_off(self, value: float) -> None:
         """Change the turn-off delta and re-evaluate."""
         self.hysteresis_off = clamp(float(value), MIN_HYSTERESIS_OFF, MAX_HYSTERESIS_OFF)
+        self._async_save_store()
         self.evaluate()
 
 
@@ -710,16 +843,19 @@ class SmartHeatingData:
     def set_eco_temperature(self, value: float) -> None:
         """Change the eco target temperature and re-evaluate."""
         self.eco_temperature = clamp(float(value), MIN_ECO_TEMPERATURE, MAX_ECO_TEMPERATURE)
+        self._async_save_store()
         self.evaluate()
 
     def set_relay_timeout(self, value: float) -> None:
         """Set verification timeout in seconds for relay feedback."""
         self.relay_timeout = clamp(float(value), MIN_RELAY_TIMEOUT, MAX_RELAY_TIMEOUT)
+        self._async_save_store()
         self.evaluate()
 
     def set_temp_step(self, value: float) -> None:
         """Set the target-temperature adjustment step used by the +/- buttons."""
         self.temp_step = clamp(float(value), MIN_TEMP_STEP, MAX_TEMP_STEP)
+        self._async_save_store()
         self._notify_listeners()
 
     def set_program(self, program_id: Any = ..., programs: dict[str, Any] | None = None) -> None:
@@ -757,10 +893,18 @@ class SmartHeatingData:
 
     def set_eco_timer(self, minutes: int) -> None:
         """Set temporary eco mode for N minutes (0 to cancel)."""
+        self._cancel_eco_timer()
         if minutes <= 0:
             self.eco_timer_until = None
         else:
             self.eco_timer_until = time.time() + (minutes * 60)
+            if self.hass:
+                # Stage 2.2: leave Eco exactly when the timer ends.
+                self._remove_eco_timer = async_track_point_in_utc_time(
+                    self.hass,
+                    self._on_eco_timer_end,
+                    dt_util.utc_from_timestamp(self.eco_timer_until + 0.1),
+                )
         self.evaluate()
 
     # -- card-facing data --------------------------------------------------
