@@ -37,6 +37,33 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
     )
+    # Configuration-like attributes stay in the live state (the card reads
+    # them) but are not written to the recorder database on every change.
+    # Values used by the card's daily statistics (current_temperature,
+    # temperature, heating, hvac_action, effective_target_temperature) and the
+    # weather values remain recorded.
+    _unrecorded_attributes = frozenset(
+        {
+            "programs",
+            "eco_temperature",
+            "eco_timer_until",
+            "relay_timeout",
+            "relay_warning",
+            "temp_step",
+            "min_target_temperature",
+            "max_target_temperature",
+            "shutdown_contact_1",
+            "shutdown_contact_2",
+            "hysteresis_on",
+            "hysteresis_off",
+            "contact_1_alert_entity",
+            "contact_1_alert_state",
+            "contact_2_alert_entity",
+            "contact_2_alert_state",
+            "switch_1",
+            "switch_2",
+        }
+    )
     @property
     def min_temp(self) -> float:
         return self.data.min_target_temperature
@@ -150,15 +177,15 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
     async def async_set_temperature(self, **kwargs) -> None:
         """Set a new target temperature."""
         if ATTR_TEMPERATURE in kwargs:
+            # The setter notifies listeners, which writes this entity's state.
             self.data.set_target(float(kwargs[ATTR_TEMPERATURE]))
-            self.async_write_ha_state()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Enable or disable the hysteresis control."""
         if hvac_mode not in self._attr_hvac_modes:
             return
+        # The setter notifies listeners, which writes this entity's state.
         self.data.set_enabled(hvac_mode == HVACMode.HEAT)
-        self.async_write_ha_state()
 
     async def async_turn_on(self) -> None:
         await self.async_set_hvac_mode(HVACMode.HEAT)

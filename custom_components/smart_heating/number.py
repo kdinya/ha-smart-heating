@@ -7,6 +7,7 @@ from homeassistant.components.number import (
     RestoreNumber,
 )
 from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.core import callback
 
 from .const import (
     DOMAIN,
@@ -55,6 +56,7 @@ class SmartHeatingNumber(RestoreNumber):
             "manufacturer": "Smart Heating",
         }
         self._remove_listener = None
+        self._written_key: tuple | None = None
 
     async def async_added_to_hass(self) -> None:
         last = await self.async_get_last_number_data()
@@ -62,7 +64,21 @@ class SmartHeatingNumber(RestoreNumber):
             self._apply_restored(float(last.native_value))
         if hasattr(self.data, 'entity_ids'):
             self.data.entity_ids.add(self.entity_id)
-        self._remove_listener = self.data.async_add_listener(self.async_write_ha_state)
+        self._written_key = self._state_key()
+        self._remove_listener = self.data.async_add_listener(self._handle_data_update)
+
+    def _state_key(self) -> tuple:
+        """Everything this entity publishes that can change at runtime."""
+        return (self.native_value, self.native_min_value, self.native_max_value)
+
+    @callback
+    def _handle_data_update(self) -> None:
+        """Write state only when this entity's own value or limits changed."""
+        key = self._state_key()
+        if key == self._written_key:
+            return
+        self._written_key = key
+        self.async_write_ha_state()
 
     def _apply_restored(self, value: float) -> None:
         """Push a restored value into shared coordinator state. No-op by default."""
@@ -97,7 +113,6 @@ class HeatingTarget(SmartHeatingNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         self.data.set_target(value)
-        self.async_write_ha_state()
 
 
 class HeatingHysteresisOn(SmartHeatingNumber):
@@ -119,7 +134,6 @@ class HeatingHysteresisOn(SmartHeatingNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         self.data.set_hysteresis_on(value)
-        self.async_write_ha_state()
 
 
 class HeatingHysteresisOff(SmartHeatingNumber):
@@ -140,7 +154,6 @@ class HeatingHysteresisOff(SmartHeatingNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         self.data.set_hysteresis_off(value)
-        self.async_write_ha_state()
 
 
 class HeatingEcoTarget(SmartHeatingNumber):
@@ -162,7 +175,6 @@ class HeatingEcoTarget(SmartHeatingNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         self.data.set_eco_temperature(value)
-        self.async_write_ha_state()
 
 
 class HeatingRelayTimeout(SmartHeatingNumber):
@@ -185,7 +197,6 @@ class HeatingRelayTimeout(SmartHeatingNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         self.data.set_relay_timeout(value)
-        self.async_write_ha_state()
 
 
 class HeatingTempStep(SmartHeatingNumber):
@@ -208,4 +219,3 @@ class HeatingTempStep(SmartHeatingNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         self.data.set_temp_step(value)
-        self.async_write_ha_state()

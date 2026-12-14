@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from typing import Any, Callable
 
@@ -65,6 +67,48 @@ UNAVAILABLE_STATES = {"unknown", "unavailable", "none", ""}
 def clamp(value: float, low: float, high: float) -> float:
     """Keep a value inside its supported range."""
     return min(high, max(low, value))
+
+
+def _as_float(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def round_like_js_round(value: Any, digits: int) -> str | None:
+    """Round the way the card's ``Math.round(x * 10**d) / 10**d`` does.
+
+    Display values are rounded before they reach the climate attributes, so a
+    sensor drifting by 0.01 no longer produces a new state (and a new recorder
+    row) while the card would have shown exactly the same number anyway.
+    Non-numeric values are passed through unchanged.
+    """
+    if value is None:
+        return None
+    number = _as_float(value)
+    if number is None:
+        return value
+    factor = 10 ** digits
+    rounded = math.floor(number * factor + 0.5) / factor
+    if digits == 0:
+        return str(int(rounded))
+    return repr(rounded)
+
+
+def round_like_js_to_fixed(value: Any, digits: int) -> str | None:
+    """Round the way the card's ``Number(x).toFixed(d)`` does (exact binary value, ties up)."""
+    if value is None:
+        return None
+    number = _as_float(value)
+    if number is None:
+        return value
+    try:
+        quantum = Decimal(1).scaleb(-digits)
+        return str(Decimal(number).quantize(quantum, rounding=ROUND_HALF_UP))
+    except InvalidOperation:
+        return value
 
 
 class SmartHeatingData:
@@ -158,6 +202,8 @@ class SmartHeatingData:
         self._shutdown_executed: bool = False
         self._remove_listener: Callable[[], None] | None = None
         self._listeners: list[Callable[[], None]] = []
+        self.relay_warning_2: str | None = None
+        self._display_cache: tuple[Any, ...] | None = None
 
     # -- listener plumbing -------------------------------------------------
 
@@ -398,8 +444,12 @@ class SmartHeatingData:
         if entity_id in core_entities:
             self.evaluate()
         else:
-            # Weather, humidity, outdoor temp etc: update UI attributes without heavy hysteresis re-evaluation
-            self._notify_listeners()
+            # Weather, humidity, outdoor temp etc: no hysteresis re-evaluation, and
+            # no entity update at all unless a value the card displays changed.
+            snapshot = self._display_snapshot()
+            if snapshot != self._display_cache:
+                self._display_cache = snapshot
+                self._notify_listeners()
 
     # -- control loop ------------------------------------------------------
 
@@ -747,33 +797,8 @@ class SmartHeatingData:
             return {"code": "mismatch", "entity_id": entity_id, "state": st}
         return None
 
-    def _compute_contact_alert(self, contact_num: int) -> str | None:
-        """Compute alert message if contact entity is unavailable or has relay mismatch."""
-        conf_key = CONF_SWITCH_1 if contact_num == 1 else CONF_SWITCH_2
-        entity_id = self.get_config_or_option(conf_key)
-        if not entity_id:
-            return None
-        st = self.source_value(conf_key)
-        if st is None or st in UNAVAILABLE_STATES:
-            state_label = "не знайдено" if st is None else st
-            return f"Сутність контакту #{contact_num} ({entity_id}) має статус '{state_label}'. Перевірте живлення реле або мережу."
-        mismatch = self.relay_mismatch_1 if contact_num == 1 else self.relay_mismatch_2
-        if mismatch:
-            return f"Немає зворотного зв'язку від {entity_id} після команди перемикання (таймаут {self.relay_timeout}с). Стан не відповідає бажаному."
-        return None
-
-    @property
-    def attributes(self) -> dict[str, Any]:
-        """Extra attributes consumed by the Lovelace card."""
-        switch_1_id = self.get_config_or_option(CONF_SWITCH_1)
-        switch_1_state = self.hass.states.get(switch_1_id) if switch_1_id else None
-        if switch_1_id:
-            if switch_1_state is not None and switch_1_state.state not in UNAVAILABLE_STATES:
-                is_burning = switch_1_state.state == "on"
-            else:
-                is_burning = False
-        else:
-            is_burning = self.heating if (self.enabled and self.contact_1_enabled) else False
+    def _display_values(self) -> dict[str, Any]:
+        """Secondary values shown by the card, rounded exactly as the card shows them."""
         outdoor = self.source_value(CONF_OUTDOOR_TEMPERATURE)
         if outdoor is None:
             w_temp = self.weather_attr("temperature")
@@ -796,18 +821,50 @@ class SmartHeatingData:
             if w_precip is not None:
                 precip = str(w_precip)
 
-        now_ts = time.time()
+        return {
+            "humidity": round_like_js_round(hum, 0),
+            "outdoor_temperature": round_like_js_round(outdoor, 1),
+            "wind": round_like_js_to_fixed(wind, 1),
+            "precipitation": precip,
+            "weather_condition": self.weather_attr("state"),
+        }
+
+    def _display_snapshot(self) -> tuple[Any, ...]:
+        return tuple(self._display_values().values())
+
+    @property
+    def attributes(self) -> dict[str, Any]:
+        """Extra attributes consumed by the Lovelace card.
+
+        Only values the card (or state restore) actually reads are exposed, and
+        display values are pre-rounded, so the climate state changes only when
+        something visible changed. Removed duplicates: room_temperature
+        (= current_temperature), target_temperature (= temperature), hysteresis
+        (= hysteresis_on), enabled (= hvac mode), eco_timer_remaining (the card
+        computes it from eco_timer_until), weather (= weather_condition),
+        contact_2_state / switch_2_state and the untranslated contact_N_alert
+        texts (the card localises contact_N_alert_code).
+        """
+        switch_1_id = self.get_config_or_option(CONF_SWITCH_1)
+        switch_1_state = self.hass.states.get(switch_1_id) if switch_1_id else None
+        if switch_1_id:
+            if switch_1_state is not None and switch_1_state.state not in UNAVAILABLE_STATES:
+                is_burning = switch_1_state.state == "on"
+            else:
+                is_burning = False
+        else:
+            is_burning = self.heating if (self.enabled and self.contact_1_enabled) else False
+
+        display = self._display_values()
+        self._display_cache = tuple(display.values())
         alert_1 = self._contact_alert_info(1)
         alert_2 = self._contact_alert_info(2)
-        eco_remaining = max(0, int(self.eco_timer_until - now_ts)) if self.eco_timer_until else 0
         return {
-            "enabled": self.enabled,
             ATTR_HEATING: is_burning,
             "eco_temperature": self.eco_temperature,
             "effective_target_temperature": self.effective_target_temperature,
             "active_program": self.active_program,
             "programs": self.programs,
-            "eco_timer_remaining": eco_remaining,
             "eco_timer_until": self.eco_timer_until,
             "relay_timeout": self.relay_timeout,
             "temp_step": self.temp_step,
@@ -816,31 +873,19 @@ class SmartHeatingData:
             "contact_1_enabled": self.contact_1_enabled,
             "contact_2_enabled": self.contact_2_enabled,
             "contact_1_state": is_burning,
-            "contact_2_state": (self.source_value(CONF_SWITCH_2) == "on"),
-            "contact_1_alert": self._compute_contact_alert(1),
-            "contact_2_alert": self._compute_contact_alert(2),
             "contact_1_alert_code": (alert_1 or {}).get("code"),
             "contact_1_alert_entity": (alert_1 or {}).get("entity_id"),
             "contact_1_alert_state": (alert_1 or {}).get("state"),
             "contact_2_alert_code": (alert_2 or {}).get("code"),
             "contact_2_alert_entity": (alert_2 or {}).get("entity_id"),
             "contact_2_alert_state": (alert_2 or {}).get("state"),
-            "room_temperature": self.room_temperature,
-            "target_temperature": self.target_temperature,
             "min_target_temperature": self.min_target_temperature,
             "max_target_temperature": self.max_target_temperature,
             "shutdown_contact_1": self.shutdown_contact_1,
             "shutdown_contact_2": self.shutdown_contact_2,
-            "hysteresis": self.hysteresis,
             "hysteresis_on": self.hysteresis_on,
             "hysteresis_off": self.hysteresis_off,
-            "humidity": hum,
-            "outdoor_temperature": outdoor,
-            "weather": self.source_value(CONF_WEATHER),
-            "weather_condition": self.weather_attr("state"),
-            "wind": wind,
-            "precipitation": precip,
+            **display,
             "switch_1": self.get_config_or_option(CONF_SWITCH_1),
             "switch_2": self.get_config_or_option(CONF_SWITCH_2),
-            "switch_2_state": self.source_value(CONF_SWITCH_2),
         }

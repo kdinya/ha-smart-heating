@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
+from homeassistant.core import callback
 
 from .const import CONF_SWITCH_1, CONF_SWITCH_2, DOMAIN
 from .coordinator import SmartHeatingData
@@ -42,11 +43,22 @@ class BoilerSwitch(SwitchEntity):
             "manufacturer": "Smart Heating",
         }
         self._remove_listener = None
+        self._written_is_on: bool | None = None
 
     async def async_added_to_hass(self) -> None:
         if hasattr(self.data, 'entity_ids'):
             self.data.entity_ids.add(self.entity_id)
-        self._remove_listener = self.data.async_add_listener(self.async_write_ha_state)
+        self._written_is_on = self.is_on
+        self._remove_listener = self.data.async_add_listener(self._handle_data_update)
+
+    @callback
+    def _handle_data_update(self) -> None:
+        """Write state only when this switch actually flipped."""
+        is_on = self.is_on
+        if is_on == self._written_is_on:
+            return
+        self._written_is_on = is_on
+        self.async_write_ha_state()
 
     async def async_will_remove_from_hass(self) -> None:
         if hasattr(self.data, 'entity_ids'):
@@ -83,7 +95,7 @@ class BoilerSwitch(SwitchEntity):
             self.data.set_contact_2(True)
         else:
             await self._call("turn_on")
-        self.async_write_ha_state()
+            self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs) -> None:
         if self.key == CONF_SWITCH_1:
@@ -92,4 +104,4 @@ class BoilerSwitch(SwitchEntity):
             self.data.set_contact_2(False)
         else:
             await self._call("turn_off")
-        self.async_write_ha_state()
+            self.async_write_ha_state()
