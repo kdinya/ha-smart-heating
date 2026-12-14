@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_point_in_utc_time,
@@ -67,6 +67,9 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 UNAVAILABLE_STATES = {"unknown", "unavailable", "none", ""}
+# A relay report within this many seconds after our own command is treated as
+# the echo of that command (Zigbee relays may report a stale state once).
+OWN_COMMAND_ECHO_WINDOW = 3.0
 
 
 def clamp(value: float, low: float, high: float) -> float:
@@ -208,7 +211,8 @@ class SmartHeatingData:
         self.relay_warning: str | None = None
         self.room_temperature: float | None = None
         self.shutdown_contact_1: str = "turn_off"
-        self.shutdown_contact_2: str = "turn_off"
+        # Contact 2 is the external programmer line: kept as is on HA shutdown by default.
+        self.shutdown_contact_2: str = "keep"
         self._shutdown_executed: bool = False
         self._remove_listener: Callable[[], None] | None = None
         self._listeners: list[Callable[[], None]] = []
@@ -222,6 +226,12 @@ class SmartHeatingData:
         self._remove_eco_timer: Callable[[], None] | None = None
         self._relay_check_1: Callable[[], None] | None = None
         self._relay_check_2: Callable[[], None] | None = None
+        # Contact 1 switched on with the device's own button (or any other
+        # source outside Smart Heating): the relay stays on regardless of the
+        # hysteresis until the card or the climate mode takes over again.
+        self.manual_on_1: bool = False
+        self._switch_1_cmd_time: float = 0.0
+        self._remove_shutdown_job: Callable[[], None] | None = None
 
     # -- listener plumbing -------------------------------------------------
 
@@ -304,7 +314,7 @@ class SmartHeatingData:
                     if "shutdown_contact_1" in stored:
                         self.shutdown_contact_1 = str(stored.get("shutdown_contact_1", "turn_off"))
                     if "shutdown_contact_2" in stored:
-                        self.shutdown_contact_2 = str(stored.get("shutdown_contact_2", "turn_off"))
+                        self.shutdown_contact_2 = str(stored.get("shutdown_contact_2", "keep"))
                     if "max_target_temperature" in stored:
                         try:
                             self.max_target_temperature = clamp(
@@ -351,6 +361,13 @@ class SmartHeatingData:
             EVENT_HOMEASSISTANT_STOP,
             _async_on_ha_stop,
         )
+        # Shutdown jobs run before EVENT_HOMEASSISTANT_STOP, i.e. while MQTT,
+        # Zigbee and other integrations are still connected. With only the STOP
+        # listener the turn_off command could be lost (seen with Zigbee2MQTT).
+        if hasattr(self.hass, "async_add_shutdown_job"):
+            self._remove_shutdown_job = self.hass.async_add_shutdown_job(
+                HassJob(self._async_execute_shutdown_failsafe, "smart_heating shutdown failsafe")
+            )
         if entity_ids:
             self._remove_listener = async_track_state_change_event(
                 self.hass, entity_ids, self._state_changed
@@ -515,6 +532,12 @@ class SmartHeatingData:
         if hasattr(self, "_remove_stop_listener") and self._remove_stop_listener:
             self._remove_stop_listener()
             self._remove_stop_listener = None
+        if self._remove_shutdown_job:
+            try:
+                self._remove_shutdown_job()
+            except Exception:
+                pass
+            self._remove_shutdown_job = None
         await self._async_execute_shutdown_failsafe()
         self._cancel_timers()
         if self._remove_listener:
@@ -555,6 +578,8 @@ class SmartHeatingData:
             # Attribute-only updates of the room sensor or relay do not matter here.
             if state_same:
                 return
+            if entity_id == self.get_config_or_option(CONF_SWITCH_1):
+                self._detect_manual_switch_1(old_state, new_state)
             self.evaluate(only_if_changed=True)
         else:
             # Stage 2.4: weather keeps its state (e.g. "sunny") while its
@@ -566,6 +591,48 @@ class SmartHeatingData:
             if snapshot != self._display_cache:
                 self._display_cache = snapshot
                 self._notify_listeners()
+
+    def _desired_1(self) -> str:
+        """State contact 1 should have right now."""
+        if self.manual_on_1 or (self.enabled and self.contact_1_enabled and self.heating):
+            return "on"
+        return "off"
+
+    @callback
+    def _detect_manual_switch_1(self, old_state: Any, new_state: Any) -> None:
+        """Contact 1 flipped by its own button (or another source): that wins.
+
+        Off -> contact 1 is disabled, exactly as with the card button, so the
+        thermostat does not switch it straight back on. On -> contact 1 is
+        enabled and held on regardless of the hysteresis until the card
+        (contact 1 button or climate on/off) takes over again.
+        """
+        if self._shutdown_executed or not self._restored:
+            return
+        if not old_state or not new_state:
+            return
+        if old_state.state not in ("on", "off") or new_state.state not in ("on", "off"):
+            return
+        now = time.monotonic()
+        if now - self._switch_1_cmd_time < OWN_COMMAND_ECHO_WINDOW:
+            return
+        if new_state.state == self._desired_1():
+            return
+        if new_state.state == "on":
+            self.manual_on_1 = True
+            if not self.contact_1_enabled:
+                self.contact_1_enabled = True
+                self._async_save_store()
+        else:
+            self.manual_on_1 = False
+            self.heating = False
+            if self.contact_1_enabled:
+                self.contact_1_enabled = False
+                self._async_save_store()
+        self._switch_1_requested_state = new_state.state
+        self._switch_1_requested_time = now
+        self._switch_1_last_sent_time = 0.0
+        _LOGGER.info("%s: contact 1 switched %s outside Smart Heating", self.name, new_state.state)
 
     # -- control loop ------------------------------------------------------
 
@@ -644,7 +711,7 @@ class SmartHeatingData:
 
         switch_1_id = self.get_config_or_option(CONF_SWITCH_1)
         if switch_1_id:
-            desired_1 = "on" if (self.enabled and self.contact_1_enabled and self.heating) else "off"
+            desired_1 = self._desired_1()
             current_1 = self.hass.states.get(switch_1_id)
             if current_1:
                 if current_1.state in ("unavailable", "unknown"):
@@ -661,6 +728,7 @@ class SmartHeatingData:
                     if current_1.state != desired_1:
                         if (now - self._switch_1_last_sent_time) >= cooldown:
                             self._switch_1_last_sent_time = now
+                            self._switch_1_cmd_time = now
                             self.hass.async_create_task(
                                 self.hass.services.async_call(
                                     _service_domain(switch_1_id),
@@ -669,7 +737,7 @@ class SmartHeatingData:
                                 )
                             )
                             self._schedule_relay_check(1)
-                        if self.enabled and self.contact_1_enabled and (now - self._switch_1_requested_time) > self.relay_timeout:
+                        if (self.manual_on_1 or (self.enabled and self.contact_1_enabled)) and (now - self._switch_1_requested_time) > self.relay_timeout:
                             self.relay_mismatch_1 = True
                             self.relay_warning = f"Switch 1 mismatch: expected {desired_1}, got {current_1.state}"
                             if not getattr(self, "_relay_1_warned", False):
@@ -680,7 +748,7 @@ class SmartHeatingData:
                         self.relay_warning = None
                         self._relay_1_warned = False
                         self._switch_1_last_sent_time = 0.0
-            if not self.enabled or not self.contact_1_enabled:
+            if not self.manual_on_1 and (not self.enabled or not self.contact_1_enabled):
                 self.relay_mismatch_1 = False
                 self.relay_warning = None
                 self._relay_1_warned = False
@@ -730,6 +798,7 @@ class SmartHeatingData:
         """Turn the hysteresis control on or off."""
         was_enabled = self.enabled
         self.enabled = enabled
+        self.manual_on_1 = False
         if not enabled:
             self.heating = False
             self.contact_2_enabled = False
@@ -759,6 +828,7 @@ class SmartHeatingData:
         - When Block 1 is OFF: Contact 1 relay remains OFF / released; thermostat operates purely as visual card.
         """
         self.contact_1_enabled = bool(enabled)
+        self.manual_on_1 = False
         self.evaluate()
         self._async_save_store()
 
@@ -1017,6 +1087,7 @@ class SmartHeatingData:
             "contact_1_enabled": self.contact_1_enabled,
             "contact_2_enabled": self.contact_2_enabled,
             "contact_1_state": is_burning,
+            "contact_1_manual": self.manual_on_1,
             "contact_1_alert_code": (alert_1 or {}).get("code"),
             "contact_1_alert_entity": (alert_1 or {}).get("entity_id"),
             "contact_1_alert_state": (alert_1 or {}).get("state"),

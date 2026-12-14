@@ -1527,7 +1527,7 @@ class SmartHeatingCardEditor extends HTMLElement {
           + `<div class="choices"><button type="button" data-shutdown-1="turn_off" class="${s1Val==='turn_off'?'active':''}">${this._ui('Вимкнути')}</button><button type="button" data-shutdown-1="keep" class="${s1Val==='keep'?'active':''}">${this._ui('Залишити як є')}</button></div></div>`;
       }
       if (hasContact2) {
-        const s2Val = this.config.shutdown_contact_2 || a.shutdown_contact_2 || 'turn_off';
+        const s2Val = this.config.shutdown_contact_2 || a.shutdown_contact_2 || 'keep';
         connection += `<div class="element"><b>${this._ui('Контакт 2 (Програматор) при вимкненні HA')}</b>`
           + `<div class="choices"><button type="button" data-shutdown-2="turn_off" class="${s2Val==='turn_off'?'active':''}">${this._ui('Вимкнути')}</button><button type="button" data-shutdown-2="keep" class="${s2Val==='keep'?'active':''}">${this._ui('Залишити як є')}</button></div></div>`;
       }
