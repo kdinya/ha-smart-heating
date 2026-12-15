@@ -371,7 +371,8 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   const offText = pc.shadowRoot.querySelector('.power-times').getAttribute('title');
   if (!offText.startsWith('Power goes off at ') || offText.includes('back')) throw new Error('nearest outage wrong: ' + offText);
   const pt = pc.shadowRoot.querySelector('.power-times');
-  if (!pt.classList.contains('pt-off') || pt.querySelector('.pt-label').textContent !== 'Power goes off' || !pt.querySelector('.pt-time').textContent.startsWith('at ')) throw new Error('power line should have two rows (label, time)');
+  if (!pt.classList.contains('pt-off') || pt.querySelector('.pt-label').textContent !== 'Goes off' || !pt.querySelector('.pt-time').textContent.startsWith('at ')) throw new Error('power line should have two rows (label, time)');
+  if (!pt.parentElement.classList.contains('dial') || pt.closest('.temp')) throw new Error('power line must be anchored to the dial, not to the room temperature');
   if (!pt.getAttribute('title').startsWith('Power goes off at ')) throw new Error('power line tooltip missing');
   const pe = document.createElement('smart-heating-card-editor');
   document.body.appendChild(pe);
@@ -619,6 +620,14 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   } finally { console.error = origErr; }
   const txt = broken.shadowRoot.innerHTML;
   if (!txt.includes('Smart Heating card display error') || !txt.includes('boom')) throw new Error('render error was not shown on the card');
+}
+
+// Stage 3.1.0: every button/slider sends the right service call, also after a hass update.
+{
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [new URL('./card_interactions.mjs', import.meta.url).pathname, process.argv[2]], { encoding: 'utf8' });
+  process.stdout.write(r.stdout.split('\n').filter(l => l.startsWith('interactions:')).join('\n') + '\n');
+  if (r.status !== 0) { process.stderr.write(r.stdout + r.stderr); throw new Error('card interactions failed'); }
 }
 
 console.log('SMOKE OK');
