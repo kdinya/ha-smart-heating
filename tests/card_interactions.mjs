@@ -100,6 +100,17 @@ await click('[data-scheme-toggle="2"]'); await click('.confirm-ok');
 expectCall('contact 2 on after update', 'smart_heating', 'set_contact', { contact_2: true }); ok();
 await update({ contact_2_enabled: true });
 
+// ---- contact alert badge ----
+await update({ contact_1_alert: 'Relay 1 does not answer' });
+if ($('[data-alert-contact="1"]')) {
+  await click('[data-alert-contact="1"]');
+  if (!card._alertDialog || !card._alertDialog.message.includes('Relay 1 does not answer')) throw new Error('alert dialog: ' + JSON.stringify(card._alertDialog));
+  if (card._confirmDialog) throw new Error('alert badge click must not open the contact confirm');
+  await click('.alert-ok'); if (card._alertDialog) throw new Error('alert dialog did not close'); ok();
+  expectNone('alert badge');
+}
+await update({ contact_1_alert: null });
+
 // ---- program / ECO window ----
 await click('[data-program-btn]');
 if (!card._scheduleOpen) throw new Error('program window did not open');
@@ -115,8 +126,18 @@ await click('[data-eco-temp-step="0.1"]'); expectCall('eco +', 'smart_heating', 
 await update({ eco_temperature: 19 });
 await click('[data-eco-temp-step="-0.1"]'); expectCall('eco - after update', 'smart_heating', 'set_eco_temperature', { temperature: 18.9 }); ok();
 if ($('.sh-prog-deactivate')) { await click('.sh-prog-deactivate'); expectCall('program off', 'smart_heating', 'set_program', { program: '' }); ok(); }
+if ($('.sh-add-prog-btn')) {
+  await click('.sh-add-prog-btn'); expectCall('add program', 'smart_heating', 'set_program', { entity_id: ENTITY }); ok();
+  const hour = $('[data-hour-toggle]');
+  if (hour) { await click(hour); expectCall('hour toggle', 'smart_heating', 'set_program', { entity_id: ENTITY }); ok(); }
+  const del = $$('[data-del-prog]').find(b => b.dataset.delProg !== 'P1');
+  if (del) { await click(del); expectCall('delete program', 'smart_heating', 'set_program', { entity_id: ENTITY }); ok(); }
+}
 await click('.schedule-close');
 if (card._scheduleOpen) throw new Error('program window did not close');
+await click('[data-program-btn]'); await click('.schedule-backdrop');
+if (card._scheduleOpen) throw new Error('program window did not close on backdrop'); ok();
+expectNone('program window');
 
 // ---- statistics window ----
 await click('[data-stats-btn]');
@@ -141,6 +162,8 @@ await click('[data-outage-btn]');
 await click('[data-od-save]');
 expectCall('outage save uses fresh values', 'smart_heating', 'set_power_outage', { outage_pre_off_min: 5, preheat_enabled: true, preheat_lead_min: 30 }); ok();
 await flush();
+await click('[data-outage-btn]'); await click('.outage-backdrop');
+if (card._outageOpen) throw new Error('outage window did not close on backdrop'); ok();
 await click('[data-outage-btn]'); await click('.outage-cancel'); expectNone('outage cancel');
 if (card._outageOpen) throw new Error('outage window did not close on cancel');
 

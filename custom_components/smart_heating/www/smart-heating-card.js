@@ -160,7 +160,7 @@ const SH_SET_STORE_JSON = (key, val) => {
 class SmartHeatingCard extends HTMLElement {
   static getConfigElement(){return document.createElement('smart-heating-card-editor');}
   static getStubConfig(hass){const entity=Object.keys(hass?.states||{}).find(id=>id.startsWith('climate.'))||'';return {type:'custom:smart-heating-card',entity};}
-  setConfig(config){if(!config||!config.entity)throw new Error('Smart Heating: вкажіть climate-ентіті / define a climate entity');this.config={...config};this._menuOpen=Boolean(this._menuOpen);this._visualContact1=this._visualContact1??Boolean(SH_READ_STORE('visual_contact_1',true));this._visualContact2=this._visualContact2??Boolean(SH_READ_STORE('visual_contact_2',false));this._menuTab=this._menuTab||'';if(!this.shadowRoot)this.attachShadow({mode:'open'});this.render();}
+  setConfig(config){if(!config||!config.entity)throw new Error('Smart Heating: вкажіть climate-ентіті / define a climate entity');this.config={...config};this._menuOpen=Boolean(this._menuOpen);this._visualContact1=this._visualContact1??Boolean(SH_READ_STORE('visual_contact_1',true));this._visualContact2=this._visualContact2??Boolean(SH_READ_STORE('visual_contact_2',false));this._menuTab=this._menuTab||'';if(!this.shadowRoot){this.attachShadow({mode:'open'});this.shadowRoot.addEventListener('click',e=>this._onScreenClick(e));}this.render();}
   /* Stage 3.11: a burst of hass updates (climate + switch + sensors) is drawn once per frame. */
   set hass(value){const previous=this._hass;this._hass=value;if(!this._shouldRender(previous,value))return;if(!this._hasRenderedOnce||typeof requestAnimationFrame!=='function'){this.render();return;}if(this._renderFrame)return;this._renderFrame=requestAnimationFrame(()=>{this._renderFrame=null;this.render();});}
   _flushRender(){if(this._renderFrame){cancelAnimationFrame(this._renderFrame);this._renderFrame=null;this.render();}}
@@ -451,7 +451,7 @@ class SmartHeatingCard extends HTMLElement {
     const currentMinTarget = a.min_target_temperature !== undefined ? Number(a.min_target_temperature) : this._getMinTarget(),
       currentMaxTarget = a.max_target_temperature !== undefined ? Number(a.max_target_temperature) : this._getMaxTarget();
     const relayMismatch = Boolean(a.relay_mismatch);
-    const localAlert=(n)=>{const code=a[`contact_${n}_alert_code`];const id=a[`contact_${n}_alert_entity`]||'';if(!code)return a[`contact_${n}_alert`]||null;if(code==='unavailable'){const st=a[`contact_${n}_alert_state`];return tr('alert_unavailable').replace('{n}',n).replace('{id}',id).replace('{state}',st||tr('alert_state_missing'));}if(code==='mismatch'){return tr('alert_mismatch').replace('{id}',id).replace('{timeout}',a.relay_timeout??'');}return a[`contact_${n}_alert`]||null;};
+    const localAlert=(n)=>this._localAlert(n,a);
     const alert1 = localAlert(1);
     const alert2 = localAlert(2);
     const signalInfo = this._getSignalInfo(c, a);
@@ -460,8 +460,8 @@ class SmartHeatingCard extends HTMLElement {
     const hasContact1 = Boolean(a.switch_1 || this.config.switch_1);
     const hasContact2 = Boolean(a.switch_2 || this.config.switch_2);
     const hasAnyContact = hasContact1 || hasContact2;
-    const contact1On = a.contact_1_effective !== undefined ? Boolean(a.contact_1_effective) : a.contact_1_enabled !== undefined ? Boolean(a.contact_1_enabled) : (this._visualContact1 !== undefined ? this._visualContact1 : (this.config.contact_1_active !== false));
-    const contact2On = a.contact_2_effective !== undefined ? Boolean(a.contact_2_effective) : a.contact_2_enabled !== undefined ? Boolean(a.contact_2_enabled) : (this._visualContact2 !== undefined ? this._visualContact2 : Boolean(this.config.contact_2_active));
+    const contact1On = this._contactOn(1,a);
+    const contact2On = this._contactOn(2,a);
     /* Prefer the integration's own `heating` flag, then hvac_action, then the raw mode. */
     const s1EntityId=a.switch_1||this.config?.switch_1;const s1Entity=s1EntityId?this.state(s1EntityId):null;let contact1Closed=false;if(s1EntityId){if(s1Entity&&s1Entity.state!=='unavailable'&&s1Entity.state!=='unknown'){contact1Closed=(s1Entity.state==='on');}else if(!s1Entity&&a.contact_1_alert_code!=='unavailable'&&a.contact_1_state!==undefined){contact1Closed=Boolean(a.contact_1_state);}else{contact1Closed=false;}}else if(a.contact_1_state!==undefined){contact1Closed=Boolean(a.contact_1_state);}else if(a.heating!==undefined){contact1Closed=Boolean(a.heating);}else{contact1Closed=Boolean(a.hvac_action==='heating'||c?.state==='heat');}const showFlame=Boolean(contact1On&&contact1Closed&&effectEnabled);const flameDim=showFlame&&!enabled;const heating=enabled&&contact1Closed;
     /* Stage 5: grid / inverter icon next to the title (only with a template) and the schedule line above the room temperature. */
@@ -855,25 +855,6 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
     const root=this.shadowRoot;
     const closeMenu=()=>{this._menuOpen=false;this.render()};
     
-    // Schedule modal toggle and close
-    root.querySelector('[data-program-btn]')?.addEventListener('click', () => {
-      this._scheduleOpen = !this._scheduleOpen;
-      if (this._scheduleOpen) {
-        this._statsOpen = false;
-        this._outageOpen = false;
-        this._menuOpen = false;
-      }
-      this.render();
-    });
-
-    root.querySelectorAll('.schedule-close, .schedule-backdrop').forEach(el => {
-      el.addEventListener('click', (e) => {
-        if (e.target === el || el.classList.contains('schedule-close')) {
-          this._scheduleOpen = false;
-          this.render();
-        }
-      });
-    });
 
     // Program selection
     root.querySelectorAll('[data-select-prog]').forEach(radio => {
@@ -886,164 +867,6 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
       });
     });
 
-    // Toggle hour in program
-    root.querySelectorAll('[data-hour-toggle]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const [pid, hStr] = btn.dataset.hourToggle.split(':');
-        const h = Number(hStr);
-        const pList = this._getProgramsList();
-        if (pList[pid]) {
-          pList[pid].hours[h] = pList[pid].hours[h] === 1 ? 0 : 1;
-          this._saveProgramsList(pList);
-          this._hass.callService('smart_heating', 'set_program', { entity_id: this.config.entity, programs: pList });
-          this.render();
-        }
-      });
-    });
-
-    // Fill all target / all eco
-    root.querySelectorAll('[data-fill-prog]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const pid = btn.dataset.fillProg;
-        const mode = btn.dataset.fill;
-        const pList = this._getProgramsList();
-        if (pList[pid]) {
-          pList[pid].hours = Array(24).fill(mode === 'target' ? 1 : 0);
-          this._saveProgramsList(pList);
-          this._hass.callService('smart_heating', 'set_program', { entity_id: this.config.entity, programs: pList });
-          this.render();
-        }
-      });
-    });
-
-    // Add new program
-    root.querySelector('.sh-add-prog-btn')?.addEventListener('click', () => {
-      const pList = this._getProgramsList();
-      let nextNum = 1;
-      while (pList['P' + nextNum]) {
-        nextNum++;
-      }
-      const newPid = 'P' + nextNum;
-      pList[newPid] = {
-        name: newPid,
-        hours: Array(24).fill(1)
-      };
-      this._saveProgramsList(pList);
-      this._hass.callService('smart_heating', 'set_program', { entity_id: this.config.entity, programs: pList });
-      this.render();
-    });
-
-    // Delete program
-    root.querySelectorAll('[data-del-prog]').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        const pid = btn.dataset.delProg;
-        const pList = this._getProgramsList();
-        if (Object.keys(pList).length > 1 && pid !== 'P1') {
-          delete pList[pid];
-          if (this._activeProgId === pid) {
-            this._activeProgId = '';
-            SH_WRITE_STORE(SH_ACTIVE_PROG_KEY, '');
-            this._hass.callService('smart_heating', 'set_program', { entity_id: this.config.entity, program: '', programs: pList });
-          } else {
-            this._hass.callService('smart_heating', 'set_program', { entity_id: this.config.entity, programs: pList });
-          }
-          this._saveProgramsList(pList);
-          this.render();
-        }
-      });
-    });
-
-    // Deactivate program
-    root.querySelector('.sh-prog-deactivate')?.addEventListener('click', () => {
-      this._activeProgId = '';
-      SH_WRITE_STORE(SH_ACTIVE_PROG_KEY, '');
-      this._hass.callService('smart_heating', 'set_program', { entity_id: this.config.entity, program: '' });
-      this.render();
-    });
-
-    // Quick eco timer buttons
-    root.querySelectorAll('[data-eco-timer]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const dur = Number(btn.dataset.ecoTimer);
-        SH_WRITE_STORE(SH_ECO_TIMER_KEY, String(dur > 0 ? Date.now() + dur * 60000 : 0));
-        this._hass.callService('smart_heating', 'set_eco_timer', { entity_id: this.config.entity, duration: dur });
-        this.render();
-      });
-    });
-
-    // Target temp step (same step configured in the Hysteresis tab)
-    root.querySelectorAll('[data-target-temp-step]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const step = Number(btn.dataset.targetTempStep);
-        const curTarget = Number(a.temperature ?? target);
-        if (!Number.isFinite(curTarget)) return;
-        const min = Number.isFinite(Number(a.min_temp)) ? Number(a.min_temp) : this._getMinTarget();
-        const max = Number.isFinite(Number(a.max_temp)) ? Number(a.max_temp) : this._getMaxTarget();
-        const nextTarget = Math.min(max, Math.max(min, Number((curTarget + step).toFixed(2))));
-        if (nextTarget === curTarget) return;
-        this._hass.callService('climate', 'set_temperature', { entity_id: this.config.entity, temperature: nextTarget });
-        // eco must stay at least 0.5 below target; pull it down if the new
-        // target no longer leaves room for it.
-        const curEco = Number(a.eco_temperature ?? this._getEcoTemp());
-        if (Number.isFinite(curEco) && curEco > nextTarget - 0.5) {
-          this._hass.callService('smart_heating', 'set_eco_temperature', { entity_id: this.config.entity, temperature: Number((nextTarget - 0.5).toFixed(1)) });
-        }
-        this.render();
-      });
-    });
-
-    // Eco temp step
-    root.querySelectorAll('[data-eco-temp-step]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const step = Number(btn.dataset.ecoTempStep);
-        const curEco = Number(a.eco_temperature ?? 18);
-        const curTarget = Number(a.temperature ?? target);
-        const ecoCeiling = Number.isFinite(curTarget) ? curTarget - 0.5 : 30;
-        const nextEco = Math.max(10, Math.min(30, Math.min(ecoCeiling, Number((curEco + step).toFixed(1)))));
-        this._hass.callService('smart_heating', 'set_eco_temperature', { entity_id: this.config.entity, temperature: nextEco });
-        this.render();
-      });
-    });
-
-    // Stats modal toggle and navigation
-    root.querySelector('[data-stats-btn]')?.addEventListener('click', () => {
-      this._statsOpen = !this._statsOpen;
-      if (this._statsOpen) {
-        this._scheduleOpen = false;
-        this._outageOpen = false;
-        this._menuOpen = false;
-        this._fetchHistoryForStats(this._getStatsDateStr());
-      }
-      this.render();
-    });
-
-    root.querySelectorAll('.stats-close, .stats-backdrop').forEach(el => {
-      el.addEventListener('click', (e) => {
-        if (e.target === el || el.classList.contains('stats-close')) {
-          this._statsOpen = false;
-          this.render();
-        }
-      });
-    });
-
-    root.querySelector('.stats-day-prev')?.addEventListener('click', () => {
-      const cur = new Date(this._getStatsDateStr());
-      cur.setDate(cur.getDate() - 1);
-      const yr = cur.getFullYear(), mo = String(cur.getMonth()+1).padStart(2,'0'), da = String(cur.getDate()).padStart(2,'0');
-      this._statsDate = `${yr}-${mo}-${da}`;
-      this._fetchHistoryForStats(this._statsDate);
-      this.render();
-    });
-
-    root.querySelector('.stats-day-today')?.addEventListener('click', () => {
-      const now = new Date();
-      const yr = now.getFullYear(), mo = String(now.getMonth()+1).padStart(2,'0'), da = String(now.getDate()).padStart(2,'0');
-      this._statsDate = `${yr}-${mo}-${da}`;
-      this._fetchHistoryForStats(this._statsDate);
-      this.render();
-    });
 
     root.querySelector('.stats-date-input')?.addEventListener('change', (e) => {
       if (e.target.value) {
@@ -1053,88 +876,6 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
       }
     });
 
-    // Centre panel button: outage schedule and pre-heat settings (same service as the editor).
-    const closeOutage=()=>{this._outageOpen=false;this._outageDraft=null;this.render();};
-    root.querySelector('[data-outage-btn]')?.addEventListener('click',()=>{if(this._outageOpen){closeOutage();return;}this._outageOpen=true;this._outageDraft=null;this._scheduleOpen=false;this._statsOpen=false;this._menuOpen=false;this.render();});
-    root.querySelectorAll('.outage-close, .outage-backdrop, .outage-cancel').forEach(el=>el.addEventListener('click',e=>{if(e.target===el||!el.classList.contains('outage-backdrop'))closeOutage();}));
-    root.querySelectorAll('[data-od-toggle]').forEach(btn=>btn.addEventListener('click',()=>{const k=btn.dataset.odToggle;this._outageDraft[k]=!this._outageDraft[k];this.render();}));
-    root.querySelectorAll('[data-od-step]').forEach(btn=>btn.addEventListener('click',()=>{const k=btn.dataset.odStep;const lim={outage_pre_off_min:[0,240],outage_resume_min:[0,240],preheat_lead_min:[1,240],preheat_delta:[0.1,5]}[k];const v=Number(this._outageDraft[k])+Number(btn.dataset.delta);this._outageDraft[k]=Number(Math.min(lim[1],Math.max(lim[0],v)).toFixed(1));this.render();}));
-    root.querySelector('[data-od-save]')?.addEventListener('click',e=>{const d=this._outageDraft;if(!d||!this.config.entity||e.currentTarget.disabled)return;if(d.outage_control_enabled&&d.preheat_enabled&&!(Number(d.preheat_lead_min)>Number(d.outage_pre_off_min)))return;
-      Promise.resolve(this._hass.callService('smart_heating','set_power_outage',{entity_id:this.config.entity,outage_control_enabled:Boolean(d.outage_control_enabled),outage_pre_off_min:Number(d.outage_pre_off_min)||0,outage_resume_min:Number(d.outage_resume_min)||0,preheat_enabled:Boolean(d.preheat_enabled),preheat_lead_min:Number(d.preheat_lead_min)||20,preheat_delta:Number(d.preheat_delta)||0.1})).then(closeOutage,err=>console.error('Smart Heating: set_power_outage failed',err));});
-    root.querySelector('[data-power]')?.addEventListener('click',()=>this._hass.callService('climate','set_hvac_mode',{entity_id:this.config.entity,hvac_mode:enabled?'off':'heat'}));
-    root.querySelector('.control.settings')?.addEventListener('click',()=>{this._scheduleOpen=false;this._outageOpen=false;this._statsOpen=false;this._menuTab='';this._menuOpen=true;this.render()});
-    // Alert badge click listeners
-    root.querySelectorAll('[data-alert-contact]').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const contactNum = btn.dataset.alertContact;
-        const msg = contactNum === '1' ? alert1 : alert2;
-        this._alertDialog = {
-          title: this._t('alert_title').replaceAll('{n}', contactNum),
-          message: msg || this._t('alert_default')
-        };
-        this.render();
-      });
-    });
-
-    root.querySelectorAll('.alert-close, .alert-ok').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this._alertDialog = null;
-        this.render();
-      });
-    });
-
-    root.querySelector('[data-scheme-toggle="1"]')?.addEventListener('click', () => {
-      const willBeOn = !contact1On;
-      const impact = willBeOn 
-        ? (contact2On ? this._t('c1_on_both') : this._t('c1_on_only'))
-        : (contact2On ? this._t('c1_off_c2') : this._t('both_off'));
-      this._confirmDialog = {
-        title: willBeOn ? this._t('c1_on_title') : this._t('c1_off_title'),
-        message: willBeOn 
-          ? this._t('c1_on_msg')
-          : this._t('c1_off_msg'),
-        impact: impact,
-        action: () => {
-          this._visualContact1 = willBeOn;
-          SH_WRITE_STORE('visual_contact_1', willBeOn);
-          this._hass.callService('smart_heating', 'set_contact', { entity_id: this.config.entity, contact_1: willBeOn });
-        }
-      };
-      this.render();
-    });
-
-    root.querySelector('[data-scheme-toggle="2"]')?.addEventListener('click', () => {
-      const willBeOn = !contact2On;
-      const impact = willBeOn 
-        ? (contact1On ? this._t('c2_on_both') : this._t('c2_on_only'))
-        : (contact1On ? this._t('c2_off_c1') : this._t('both_off'));
-      this._confirmDialog = {
-        title: willBeOn ? this._t('c2_on_title') : this._t('c2_off_title'),
-        message: willBeOn 
-          ? this._t('c2_on_msg')
-          : this._t('c2_off_msg'),
-        impact: impact,
-        action: () => {
-          this._visualContact2 = willBeOn;
-          SH_WRITE_STORE('visual_contact_2', willBeOn);
-          this._hass.callService('smart_heating', 'set_contact', { entity_id: this.config.entity, contact_2: willBeOn });
-        }
-      };
-      this.render();
-    });
-
-    root.querySelectorAll('.confirm-cancel').forEach(btn => btn.addEventListener('click', () => {
-      this._confirmDialog = null;
-      this.render();
-    }));
-
-    root.querySelector('.confirm-ok')?.addEventListener('click', () => {
-      const act = this._confirmDialog?.action;
-      this._confirmDialog = null;
-      if (act) act();
-      this.render();
-    });
 
     root.querySelector('.modal-close')?.addEventListener('click',closeMenu);
     root.querySelector('.modal-backdrop')?.addEventListener('click',e=>{if(e.target.classList.contains('modal-backdrop'))closeMenu()});
@@ -1302,15 +1043,112 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
         tabsContainer.scrollTop=scrollTop-(y-startY)*1.2;
       });
     }
-    root.querySelectorAll('.adjust button').forEach(b=>b.addEventListener('click',()=>{
-      const a=this.state(this.config.entity)?.attributes||{};const target=a.temperature;
-      const current=Number(target);if(!Number.isFinite(current))return;
-      const step=(this._tempStep()??Number(a.target_temp_step))||Math.abs(Number(b.dataset.delta))||.5;
-      const min=Number.isFinite(Number(a.min_temp))?Number(a.min_temp):this._getMinTarget(),max=Number.isFinite(Number(a.max_temp))?Number(a.max_temp):this._getMaxTarget();
-      const next=Math.min(max,Math.max(min,current+Math.sign(Number(b.dataset.delta))*step));
-      if(next!==current)this._hass.callService('climate','set_temperature',{entity_id:this.config.entity,temperature:Number(next.toFixed(2))});
-    }));
     this._hasRenderedOnce = true;
+  }
+
+  /* Stage 3.1.1: one delegated click handler for the screen, bottom panel, program/ECO,
+     statistics, outage and confirm/alert windows. It is attached once to the shadow root and
+     reads fresh values from this._hass/this.config on every click, so it keeps working when
+     the screen is no longer rebuilt on every hass update. The first matching rule wins. */
+  _contactOn(n,a){if(n===1)return a.contact_1_effective !== undefined ? Boolean(a.contact_1_effective) : a.contact_1_enabled !== undefined ? Boolean(a.contact_1_enabled) : (this._visualContact1 !== undefined ? this._visualContact1 : (this.config.contact_1_active !== false));return a.contact_2_effective !== undefined ? Boolean(a.contact_2_effective) : a.contact_2_enabled !== undefined ? Boolean(a.contact_2_enabled) : (this._visualContact2 !== undefined ? this._visualContact2 : Boolean(this.config.contact_2_active));}
+  _localAlert(n,a){const tr=k=>this._t(k);const code=a[`contact_${n}_alert_code`];const id=a[`contact_${n}_alert_entity`]||'';if(!code)return a[`contact_${n}_alert`]||null;if(code==='unavailable'){const st=a[`contact_${n}_alert_state`];return tr('alert_unavailable').replace('{n}',n).replace('{id}',id).replace('{state}',st||tr('alert_state_missing'));}if(code==='mismatch'){return tr('alert_mismatch').replace('{id}',id).replace('{timeout}',a.relay_timeout??'');}return a[`contact_${n}_alert`]||null;}
+  _onScreenClick(e){
+    if(!this._hass||!this.config?.entity)return;
+    const t=e.target;if(!t||typeof t.closest!=='function')return;
+    const entity=this.config.entity;
+    const c=this.state(entity),a=c?.attributes||{};
+    const call=(d,s,data)=>this._hass.callService(d,s,data);
+    const closeOutage=()=>{this._outageOpen=false;this._outageDraft=null;this.render();};
+    const rules=[
+      ['[data-del-prog]',btn=>{
+        e.stopPropagation();e.preventDefault();
+        const pid=btn.dataset.delProg;const pList=this._getProgramsList();
+        if(Object.keys(pList).length>1&&pid!=='P1'){
+          delete pList[pid];
+          if(this._activeProgId===pid){this._activeProgId='';SH_WRITE_STORE(SH_ACTIVE_PROG_KEY,'');call('smart_heating','set_program',{entity_id:entity,program:'',programs:pList});}
+          else call('smart_heating','set_program',{entity_id:entity,programs:pList});
+          this._saveProgramsList(pList);this.render();
+        }}],
+      ['[data-alert-contact]',btn=>{
+        e.stopPropagation();
+        const n=btn.dataset.alertContact;const msg=this._localAlert(n==='1'?1:2,a);
+        this._alertDialog={title:this._t('alert_title').replaceAll('{n}',n),message:msg||this._t('alert_default')};
+        this.render();}],
+      ['.alert-close, .alert-ok',()=>{this._alertDialog=null;this.render();}],
+      ['.confirm-cancel',()=>{this._confirmDialog=null;this.render();}],
+      ['.confirm-ok',()=>{const act=this._confirmDialog?.action;this._confirmDialog=null;if(act)act();this.render();}],
+      ['[data-scheme-toggle]',btn=>{
+        const n=btn.dataset.schemeToggle==='2'?2:1;const o=n===1?2:1;
+        const on=this._contactOn(n,a),other=this._contactOn(o,a);const willBeOn=!on;const p=`c${n}_`;
+        const impact=willBeOn?(other?this._t(p+'on_both'):this._t(p+'on_only')):(other?this._t(`c${n}_off_c${o}`):this._t('both_off'));
+        this._confirmDialog={title:this._t(p+(willBeOn?'on_title':'off_title')),message:this._t(p+(willBeOn?'on_msg':'off_msg')),impact,
+          action:()=>{this[`_visualContact${n}`]=willBeOn;SH_WRITE_STORE(`visual_contact_${n}`,willBeOn);call('smart_heating','set_contact',{entity_id:entity,[`contact_${n}`]:willBeOn});}};
+        this.render();}],
+      ['.adjust button',b=>{
+        const current=Number(a.temperature);if(!Number.isFinite(current))return;
+        const step=(this._tempStep()??Number(a.target_temp_step))||Math.abs(Number(b.dataset.delta))||.5;
+        const min=Number.isFinite(Number(a.min_temp))?Number(a.min_temp):this._getMinTarget(),max=Number.isFinite(Number(a.max_temp))?Number(a.max_temp):this._getMaxTarget();
+        const next=Math.min(max,Math.max(min,current+Math.sign(Number(b.dataset.delta))*step));
+        if(next!==current)this._hass.callService('climate','set_temperature',{entity_id:entity,temperature:Number(next.toFixed(2))});}],
+      ['[data-power]',()=>{const enabled=c?.state!=='off'&&c?.state!=='unavailable';this._hass.callService('climate','set_hvac_mode',{entity_id:entity,hvac_mode:enabled?'off':'heat'});}],
+      ['.control.settings',()=>{this._scheduleOpen=false;this._outageOpen=false;this._statsOpen=false;this._menuTab='';this._menuOpen=true;this.render();}],
+      ['[data-program-btn]',()=>{this._scheduleOpen=!this._scheduleOpen;if(this._scheduleOpen){this._statsOpen=false;this._outageOpen=false;this._menuOpen=false;}this.render();}],
+      ['.schedule-close',()=>{this._scheduleOpen=false;this.render();}],
+      ['[data-hour-toggle]',btn=>{
+        const [pid,hStr]=btn.dataset.hourToggle.split(':');const h=Number(hStr);const pList=this._getProgramsList();
+        if(pList[pid]){pList[pid].hours[h]=pList[pid].hours[h]===1?0:1;this._saveProgramsList(pList);call('smart_heating','set_program',{entity_id:entity,programs:pList});this.render();}}],
+      ['[data-fill-prog]',btn=>{
+        const pid=btn.dataset.fillProg;const mode=btn.dataset.fill;const pList=this._getProgramsList();
+        if(pList[pid]){pList[pid].hours=Array(24).fill(mode==='target'?1:0);this._saveProgramsList(pList);call('smart_heating','set_program',{entity_id:entity,programs:pList});this.render();}}],
+      ['.sh-add-prog-btn',()=>{
+        const pList=this._getProgramsList();let nextNum=1;while(pList['P'+nextNum])nextNum++;
+        const newPid='P'+nextNum;pList[newPid]={name:newPid,hours:Array(24).fill(1)};
+        this._saveProgramsList(pList);call('smart_heating','set_program',{entity_id:entity,programs:pList});this.render();}],
+      ['.sh-prog-deactivate',()=>{this._activeProgId='';SH_WRITE_STORE(SH_ACTIVE_PROG_KEY,'');call('smart_heating','set_program',{entity_id:entity,program:''});this.render();}],
+      ['[data-eco-timer]',btn=>{
+        const dur=Number(btn.dataset.ecoTimer);
+        SH_WRITE_STORE(SH_ECO_TIMER_KEY,String(dur>0?Date.now()+dur*60000:0));
+        call('smart_heating','set_eco_timer',{entity_id:entity,duration:dur});this.render();}],
+      ['[data-target-temp-step]',btn=>{
+        const step=Number(btn.dataset.targetTempStep);const curTarget=Number(a.temperature);
+        if(!Number.isFinite(curTarget))return;
+        const min=Number.isFinite(Number(a.min_temp))?Number(a.min_temp):this._getMinTarget();
+        const max=Number.isFinite(Number(a.max_temp))?Number(a.max_temp):this._getMaxTarget();
+        const nextTarget=Math.min(max,Math.max(min,Number((curTarget+step).toFixed(2))));
+        if(nextTarget===curTarget)return;
+        this._hass.callService('climate','set_temperature',{entity_id:entity,temperature:nextTarget});
+        // eco must stay at least 0.5 below target; pull it down if the new target no longer leaves room for it.
+        const curEco=Number(a.eco_temperature??this._getEcoTemp());
+        if(Number.isFinite(curEco)&&curEco>nextTarget-0.5)call('smart_heating','set_eco_temperature',{entity_id:entity,temperature:Number((nextTarget-0.5).toFixed(1))});
+        this.render();}],
+      ['[data-eco-temp-step]',btn=>{
+        const step=Number(btn.dataset.ecoTempStep);const curEco=Number(a.eco_temperature??18);const curTarget=Number(a.temperature);
+        const ecoCeiling=Number.isFinite(curTarget)?curTarget-0.5:30;
+        const nextEco=Math.max(10,Math.min(30,Math.min(ecoCeiling,Number((curEco+step).toFixed(1)))));
+        call('smart_heating','set_eco_temperature',{entity_id:entity,temperature:nextEco});this.render();}],
+      ['[data-stats-btn]',()=>{this._statsOpen=!this._statsOpen;if(this._statsOpen){this._scheduleOpen=false;this._outageOpen=false;this._menuOpen=false;this._fetchHistoryForStats(this._getStatsDateStr());}this.render();}],
+      ['.stats-close',()=>{this._statsOpen=false;this.render();}],
+      ['.stats-day-prev',()=>{
+        const cur=new Date(this._getStatsDateStr());cur.setDate(cur.getDate()-1);
+        this._statsDate=`${cur.getFullYear()}-${String(cur.getMonth()+1).padStart(2,'0')}-${String(cur.getDate()).padStart(2,'0')}`;
+        this._fetchHistoryForStats(this._statsDate);this.render();}],
+      ['.stats-day-today',()=>{
+        const now=new Date();
+        this._statsDate=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+        this._fetchHistoryForStats(this._statsDate);this.render();}],
+      ['[data-outage-btn]',()=>{if(this._outageOpen){closeOutage();return;}this._outageOpen=true;this._outageDraft=null;this._scheduleOpen=false;this._statsOpen=false;this._menuOpen=false;this.render();}],
+      ['.outage-close, .outage-cancel',()=>closeOutage()],
+      ['[data-od-toggle]',btn=>{if(!this._outageDraft)return;const k=btn.dataset.odToggle;this._outageDraft[k]=!this._outageDraft[k];this.render();}],
+      ['[data-od-step]',btn=>{if(!this._outageDraft)return;const k=btn.dataset.odStep;const lim={outage_pre_off_min:[0,240],outage_resume_min:[0,240],preheat_lead_min:[1,240],preheat_delta:[0.1,5]}[k];if(!lim)return;const v=Number(this._outageDraft[k])+Number(btn.dataset.delta);this._outageDraft[k]=Number(Math.min(lim[1],Math.max(lim[0],v)).toFixed(1));this.render();}],
+      ['[data-od-save]',btn=>{const d=this._outageDraft;if(!d||btn.disabled)return;if(d.outage_control_enabled&&d.preheat_enabled&&!(Number(d.preheat_lead_min)>Number(d.outage_pre_off_min)))return;
+        Promise.resolve(call('smart_heating','set_power_outage',{entity_id:entity,outage_control_enabled:Boolean(d.outage_control_enabled),outage_pre_off_min:Number(d.outage_pre_off_min)||0,outage_resume_min:Number(d.outage_resume_min)||0,preheat_enabled:Boolean(d.preheat_enabled),preheat_lead_min:Number(d.preheat_lead_min)||20,preheat_delta:Number(d.preheat_delta)||0.1})).then(closeOutage,err=>console.error('Smart Heating: set_power_outage failed',err));}],
+    ];
+    for(const [sel,fn] of rules){const el=t.closest(sel);if(el&&this.shadowRoot.contains(el)){fn(el);return;}}
+    /* Backdrops close only when the click lands on the backdrop itself. */
+    const cl=t.classList;if(!cl)return;
+    if(cl.contains('schedule-backdrop')){this._scheduleOpen=false;this.render();}
+    else if(cl.contains('stats-backdrop')){this._statsOpen=false;this.render();}
+    else if(cl.contains('outage-backdrop'))closeOutage();
   }
 
   _getStatsDateStr() {
