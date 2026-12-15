@@ -2,6 +2,7 @@
 
 ## 1.0.9 — 2026-12-14
 
+- Card: the blue flame in the temperature dial is now a gas burner — a row of seven flickering blue tongues with bright cyan cores over a burner bar and a soft glow, each tongue moving on its own. It shows only while contact 1 is closed. With contact 1 open the dial background is calm grey (no blue glow or sparks); the warm background shows only while contact 1 is closed.
 - Card: the grid and inverter icons next to the title are larger and drawn as a power pylon and an inverter (display with a sine wave, vents, a blinking LED).
 - Card: the "power goes off / comes back" line above the room temperature now has two short rows: a small label with a bulb icon and the time in a coloured pill (amber before an outage, green before power comes back), so it no longer spreads sideways next to the temperature.
 - Card: animated background in the temperature dial — a slowly turning glow, a tick ring with a sweeping light and rising sparks. Warm colours while heating or pre-heating, cool while idle, calm grey when heating is off. Pauses off-screen and with reduced motion. Switch: card editor → **Animated temperature dial background** (`dial_fx: false`).
