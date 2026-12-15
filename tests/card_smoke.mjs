@@ -350,6 +350,15 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   pc.hass = powerHass;
   if (pc.shadowRoot.querySelector('.dial-fx')) throw new Error('dial_fx: false should hide the dial background');
   if (normal.includes('power-icon') || card.shadowRoot.querySelector('.power-times')) throw new Error('power UI shown without settings');
+  // blue burner flame only while contact 1 is closed; the dial background is not blue then
+  const withContact = closed => { const c = powerHass.states['climate.smart_heating']; const sw = c.attributes.switch_1; const st = { ...powerHass.states, 'climate.smart_heating': { ...c, state: 'heat', attributes: { ...c.attributes, power_mode: 'normal', contact_1_effective: true, contact_1_enabled: true, contact_1_state: closed, heating: closed } } }; if (sw) st[sw] = { entity_id: sw, state: closed ? 'on' : 'off', attributes: {} }; return { ...powerHass, states: st }; };
+  pc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
+  pc.hass = withContact(true);
+  if (!pc.shadowRoot.querySelector('.flame-effect.is-active') || pc.shadowRoot.querySelectorAll('.flame-effect .tongue').length !== 7) throw new Error('burner flame should show with contact 1 closed');
+  if (!pc.shadowRoot.querySelector('.dial-fx.fx-heat')) throw new Error('dial background should glow while heating');
+  pc.hass = withContact(false);
+  if (pc.shadowRoot.querySelector('.flame-effect.is-active')) throw new Error('flame must not show with contact 1 open');
+  if (pc.shadowRoot.querySelector('.dial-fx.fx-heat') || !pc.shadowRoot.querySelector('.dial-fx.fx-idle')) throw new Error('dial background should be calm with contact 1 open');
   const gridHass = { ...powerHass, states: { ...powerHass.states, 'climate.smart_heating': { ...powerHass.states['climate.smart_heating'], attributes: { ...powerHass.states['climate.smart_heating'].attributes, power_mode: 'normal', power_back_at: inH(30) } } } };
   pc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
   pc.hass = gridHass;
