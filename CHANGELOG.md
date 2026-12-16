@@ -5,6 +5,7 @@
 - Card: the current and target temperature digits look as before 1.1.0 again — thinner 7-segment strokes (as in beta 0.10.2), the decimal part of the room temperature is back to 0.8 of the digit size. A size you set yourself in the editor is kept.
 - Card: the **Turn-off hysteresis** slider and −/+ start at 0.1 °C, the smallest value the integration accepts (it used to go down to 0 and then jump back).
 - Editor: **Card proportion (W/H)** moves in 0.01 steps, so its reset button brings back the default 1.64 exactly.
+- Card: smoother on tablets — the blurred background is drawn once instead of on every animation frame, and each flame tongue is one ready picture instead of a masked, blended gradient box (about 3× fewer GPU passes per frame). The look stays the same.
 - Tests: every editor slider (111) is checked: the value is saved, the editor reopens with it, the card changes, reset and −/+ work.
 
 ## 1.1.0 — 2026-12-16
