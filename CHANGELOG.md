@@ -9,6 +9,8 @@
 - Card: opening and closing a window (menu, program, statistics, outages) no longer makes the tablet redraw the whole card underneath (about 0.5 s of GPU work before; now almost none). The card under a window is still hidden from screen readers and Tab stays inside the window.
 - Card: a −/+ tap and the clock re-check only their own part of the card on the next update instead of the whole card (~424 → ~78 nodes); the clock text is written only when it really changes.
 - Card: a card that is not on the page (another dashboard view) does no work on state updates and redraws once when it is shown again.
+- Card: no more lag on tablets once the sensors are online — every new temperature, humidity, wind or clock value made the browser re-draw the heavy layer under it (dial ring, glows, shadows): ~0.5 s of drawing per update in a tablet-like test, ~0.14 s per −/+ tap. The changing texts are now drawn on their own layers: ~2 s → ~0.01 s for three updates, ~0.4 s → ~0.005 s for three taps. The look stays the same.
+- Card: the block shapes are no longer re-measured (a forced page layout) on every Home Assistant update, only when the card size, layout or settings change; the clock, date and outage times reuse one date formatter instead of making a new one each time.
 - Tests: every editor slider (111) is checked: the value is saved, the editor reopens with it, the card changes, reset and −/+ work.
 
 ## 1.1.0 — 2026-12-16

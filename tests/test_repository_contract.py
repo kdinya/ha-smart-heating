@@ -289,3 +289,22 @@ class ConstantsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardPaintIsolationTests(unittest.TestCase):
+    """1.1.1 perf: texts that change on state updates sit on their own GPU layers and
+    the block shapes are not re-measured on every update (tablet lag with live sensors)."""
+
+    def setUp(self):
+        self.card = (ROOT / "www" / "smart-heating-card.js").read_text()
+
+    def test_changing_texts_have_own_layers(self):
+        self.assertIn(".dial-content,.lb-in,.power-times{will-change:transform}", self.card)
+
+    def test_layout_signature_is_set(self):
+        self.assertIn("this._layoutSig=this._geomSig();", self.card)
+
+    def test_date_formatters_are_cached(self):
+        self.assertNotIn("toLocaleTimeString(", self.card)
+        self.assertNotIn("toLocaleDateString(", self.card)
+        self.assertIn("new Intl.DateTimeFormat(locale,opts)", self.card)
