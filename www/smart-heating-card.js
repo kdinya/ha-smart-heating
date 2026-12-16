@@ -448,7 +448,7 @@ class SmartHeatingCard extends HTMLElement {
   /* A part is one element of the card; its markup is remembered so an unchanged part is skipped on the next update. */
   _part(key,html){const m=/^<([a-zA-Z][\w-]*)/.exec(html);if(!m)return html;const tagged=m[0]+` data-shp="${key}"`+html.slice(m[0].length);(this._partsNext||(this._partsNext={}))[key]=tagged;return tagged;}
   /* Called whenever the card's DOM is changed directly (not through render), so the next render compares everything. */
-  _dirtyParts(){this._partsDom={};}
+  _dirtyParts(...els){if(!els.length||!this._partsDom){this._partsDom={};return;}for(const el of els){let n=el&&el.closest?el.closest('[data-shp]'):null;if(!n){this._partsDom={};return;}while(n){delete this._partsDom[n.getAttribute('data-shp')];n=n.parentElement&&n.parentElement.closest('[data-shp]');}}}
   _themeTokenMap(theme){return {...SH_DESIGN_TOKENS.shared,...SH_DESIGN_TOKENS[theme]};}
   _themeTokenVars(theme){return Object.entries(this._themeTokenMap(theme)).map(([key,value])=>'--sh-'+key.replace(/[A-Z]/g,m=>'-'+m.toLowerCase())+':'+value).join(';')+';';}
   _applyThemeToCard(theme){
@@ -514,6 +514,7 @@ class SmartHeatingCard extends HTMLElement {
     try{if(typeof ResizeObserver==='function'){this._lbResize=new ResizeObserver(()=>{this._syncScale();this._scheduleLeftLayout(true);});this._lbResize.observe(this);}}catch(e){}
     try{if(typeof matchMedia==='function'&&!this._mq){this._mq=matchMedia('(max-width:780px), (orientation:portrait)');this._onMq=()=>{if(this._syncMode())this.render();};this._mq.addEventListener?.('change',this._onMq);}}catch(e){}
     this._syncMode();this._syncScale();this._syncLite();
+    if(this._pendingRender&&!this._isLowVisibility&&!(typeof document!=='undefined'&&document.hidden)){this._pendingRender=false;this._queueRender();}
   }
   /* D6: the landscape layout is drawn on a fixed 1280 px design canvas and scaled to the card width,
      so the editor preview and the dashboard show identical proportions, text sizes and positions. */
@@ -555,7 +556,10 @@ class SmartHeatingCard extends HTMLElement {
   _setTheme(next,notify){SH_WRITE_STORE(SH_THEME_KEY,next);if(SH_SHARED_GET(this._hass,this.config?.entity,'theme')!==next)SH_SAVE_SHARED(this._hass,this.config?.entity,{theme:next});this.config={...this.config,theme:next};this._applyThemeToCard(next);if(notify)this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:this.config},bubbles:true,composed:true}));}
   /* A manual switch is kept until the schedule reaches its next change time. */
   _applyThemeSchedule(force){const sched=this._themeSched();if(!sched.enabled){this._schedPeriod=null;return;}const want=this._scheduledTheme(sched);if(!want)return;if(!force&&want===this._schedPeriod)return;this._schedPeriod=want;if(this._currentTheme()!==want)this._setTheme(want,false);}
-  _tickClock(){this._applyThemeSchedule(false);if(!this.shadowRoot||(typeof document!=='undefined'&&document.hidden))return;const lang=this._language(),locale=SH_DICT[lang]?.locale||'uk-UA',now=new Date();const date=this.shadowRoot.querySelector('.clock .date'),time=this.shadowRoot.querySelector('.clock-time');if(date)date.textContent=now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase();if(time)time.textContent=now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});this._dirtyParts();const rt=this.shadowRoot.querySelector('.rb-time'),rd=this.shadowRoot.querySelector('.rb-date');if(rt)rt.textContent=this._rbTime(locale,now);if(rd)rd.textContent=this._rbDate(locale,now);}
+  _tickClock(){this._applyThemeSchedule(false);if(!this.shadowRoot||(typeof document!=='undefined'&&document.hidden))return;const lang=this._language(),locale=SH_DICT[lang]?.locale||'uk-UA',now=new Date();const date=this.shadowRoot.querySelector('.clock .date'),time=this.shadowRoot.querySelector('.clock-time');const rt=this.shadowRoot.querySelector('.rb-time'),rd=this.shadowRoot.querySelector('.rb-date');
+    /* Only text that really changed is written (once a minute instead of every 10 s), and only its own part is re-checked on the next render. */
+    const put=(el,v)=>{if(el&&el.textContent!==v){el.textContent=v;this._dirtyParts(el);}};
+    put(date,now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase());put(time,now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'}));put(rt,this._rbTime(locale,now));put(rd,this._rbDate(locale,now));}
   _language(){const saved=SH_SHARED_GET(this._hass,this.config?.entity,'language')||SH_READ_STORE(SH_LANG_KEY);if(saved)return saved;
     if(this.config?.language)return this.config.language;
     const hl=this._hass?.locale?.language||this._hass?.language;
@@ -715,7 +719,10 @@ class SmartHeatingCard extends HTMLElement {
     const backs=root.querySelectorAll('.modal-backdrop');const open=backs.length>0;
     for(const el of Array.from(root.children)){
       if(el.tagName==='STYLE'||el.classList.contains('modal-backdrop'))continue;
-      if(open){el.setAttribute('inert','');el.setAttribute('aria-hidden','true');}else{el.removeAttribute('inert');el.removeAttribute('aria-hidden');}
+      /* 1.1.1: no `inert` here. On a tablet `inert` on the whole card made the browser repaint and re-rasterise the full card
+         (blurred background, glass blocks, dial) on every open and close of a window — about half a second of GPU/raster work.
+         Taps already land on the full-screen backdrop; Tab is kept inside the window by _modalGuard. */
+      if(open){if(el.getAttribute('aria-hidden')!=='true')el.setAttribute('aria-hidden','true');}else if(el.hasAttribute('aria-hidden'))el.removeAttribute('aria-hidden');
     }
     for(const b of backs){
       b.setAttribute('role','dialog');b.setAttribute('aria-modal','true');
@@ -758,6 +765,15 @@ class SmartHeatingCard extends HTMLElement {
           const backs=this.shadowRoot.querySelectorAll('.modal-backdrop');const top=backs[backs.length-1];
           const btn=top&&(top.querySelector('.confirm-cancel,.alert-ok,.modal-close')||null);
           if(btn){e.preventDefault();e.stopPropagation();btn.click();}
+        }else if(e.key==='Tab'){
+          const backs=this.shadowRoot.querySelectorAll('.modal-backdrop');const top=backs[backs.length-1];if(!top)return;
+          const list=[...top.querySelectorAll('button,input,select,textarea,a[href],[tabindex]:not([tabindex="-1"])')].filter(n=>!n.disabled&&n.getClientRects().length);
+          const act=this.shadowRoot.activeElement;
+          if(!list.length){e.preventDefault();return;}
+          const first=list[0],last=list[list.length-1];
+          if(!act||!top.contains(act)){e.preventDefault();(e.shiftKey?last:first).focus();}
+          else if(e.shiftKey&&act===first){e.preventDefault();last.focus();}
+          else if(!e.shiftKey&&act===last){e.preventDefault();first.focus();}
         }
         return;
       }
@@ -941,7 +957,8 @@ class SmartHeatingCard extends HTMLElement {
   _render(){
     if(!this.shadowRoot||!this._hass||!this.config?.entity)return;
     const isDocHidden=typeof document!=='undefined'&&document.hidden;
-    if((isDocHidden||this._isLowVisibility)&&this._hasRenderedOnce){this._pendingRender=true;return;}
+    /* 1.1.1: a card that is not on the page (another dashboard view, closed panel) does no work; it redraws once when it comes back. */
+    if((isDocHidden||this._isLowVisibility||!this.isConnected)&&this._hasRenderedOnce){this._pendingRender=true;return;}
     if(this._activeSliderDragging){this._renderSkipped=true;return;}
     const _prevTabs=this.shadowRoot.querySelector('.tabs');
     const _prevModal=this.shadowRoot.querySelector('.modal');
@@ -2142,7 +2159,7 @@ ${(()=>{const ts=this._themeSched();return `<div class="menu-section ${tab==='th
     case 'max_target':return a.max_target_temperature!==undefined?Number(a.max_target_temperature):Number(this._getMaxTarget());
     case 'eco':return a.eco_temperature!==undefined?Number(a.eco_temperature):Number(this._getEcoTemp());}return NaN;}
   _menuCur(key){return Number(this._pv(key,this._menuRaw(key)));}
-  _showTarget(value){const root=this.shadowRoot;if(!root)return;this._dirtyParts();const [i,d]=Number(value).toFixed(1).split('.');root.querySelectorAll('.target-int').forEach(el=>{el.textContent=i;});root.querySelectorAll('.target-dec').forEach(el=>{el.textContent=d?'.'+d:'';});}
+  _showTarget(value){const root=this.shadowRoot;if(!root)return;const [i,d]=Number(value).toFixed(1).split('.');const ints=[...root.querySelectorAll('.target-int')],decs=[...root.querySelectorAll('.target-dec')];this._dirtyParts(...ints,...decs);ints.forEach(el=>{if(el.textContent!==i)el.textContent=i;});decs.forEach(el=>{const v=d?'.'+d:'';if(el.textContent!==v)el.textContent=v;});}
   /* 0.10.0: a value changed on the card is shown at once and sent to Home Assistant only after the taps stop
      (SH_SEND_DELAY), so a burst of −/+ taps becomes one service call and one state update instead of one per tap.
      Pending sends are flushed when the card is hidden or removed, so nothing is lost. */
@@ -2158,7 +2175,7 @@ ${(()=>{const ts=this._themeSched();return `<div class="menu-section ${tab==='th
   _queueRender(){if(typeof requestAnimationFrame!=='function'){this.render();return;}if(this._renderFrame)return;this._renderFrame=requestAnimationFrame(()=>{this._renderFrame=null;this.render();});}
   _onScreenChange(e){const t=e.target;if(!t||typeof t.closest!=='function')return;const tm=t.closest('[data-theme-time]');if(tm&&/^\d{2}:\d{2}$/.test(tm.value)){const next=this._saveThemeSched({[tm.dataset.themeTime==='light'?'light':'dark']:tm.value});if(next.enabled)this._applyThemeSchedule(true);this.render();}}
   _onScreenClick(e){
-    if(!this._hass||!this.config?.entity)return;this._dirtyParts();
+    if(!this._hass||!this.config?.entity)return;
     const t=e.target;if(!t||typeof t.closest!=='function')return;
     const entity=this.config.entity;
     const c=this.state(entity),a=c?.attributes||{};

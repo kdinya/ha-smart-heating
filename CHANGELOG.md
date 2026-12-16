@@ -6,6 +6,9 @@
 - Card: the **Turn-off hysteresis** slider and −/+ start at 0.1 °C, the smallest value the integration accepts (it used to go down to 0 and then jump back).
 - Editor: **Card proportion (W/H)** moves in 0.01 steps, so its reset button brings back the default 1.64 exactly.
 - Card: smoother on tablets — the blurred background is drawn once instead of on every animation frame, and each flame tongue is one ready picture instead of a masked, blended gradient box (about 3× fewer GPU passes per frame). The look stays the same.
+- Card: opening and closing a window (menu, program, statistics, outages) no longer makes the tablet redraw the whole card underneath (about 0.5 s of GPU work before; now almost none). The card under a window is still hidden from screen readers and Tab stays inside the window.
+- Card: a −/+ tap and the clock re-check only their own part of the card on the next update instead of the whole card (~424 → ~78 nodes); the clock text is written only when it really changes.
+- Card: a card that is not on the page (another dashboard view) does no work on state updates and redraws once when it is shown again.
 - Tests: every editor slider (111) is checked: the value is saved, the editor reopens with it, the card changes, reset and −/+ work.
 
 ## 1.1.0 — 2026-12-16
