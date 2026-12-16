@@ -1,5 +1,5 @@
 /* Smart Heating Card Beta 0.7.0 — reference-aligned graphite glass controller */
-const SH_VERSION = '1.1.0';
+const SH_VERSION = '1.1.1';
 const SH_CANVAS_W = 1280;
 /* 0.8.0: narrow screens are drawn on a fixed 400 × 852 px phone canvas and scaled to the card width. */
 /* 0.9.0: realistic GPU-only dial flame, block/panel opacity, phone dial spacing, taps pass through side blocks to the −/+ buttons. */
@@ -183,7 +183,7 @@ const SH_DEFAULTS = {
   dial_x: 0, dial_y: -20, dial_s: 0.62,
   room_x: 0, room_y: -9.5, room_s: 0.95,
   room_int_visible: true, room_dec_visible: true, room_unit_visible: true,
-  room_letter_spacing: 3.5, room_decimal_size: 0.66, room_unit_size: 0.95,
+  room_letter_spacing: 3.5, room_decimal_size: 0.8, room_unit_size: 0.95,
   target_x: 0, target_y: 23.5, target_s: 2.01,
   target_dec_visible: true, target_unit_visible: false, target_unit_gap: 4,
   target_letter_spacing: 2, target_decimal_size: 0.85, target_unit_size: 0.25,
@@ -1388,14 +1388,14 @@ ha-card .center.group-climate .dial.rd .power-times.pt-on .pt-clock{color:#7ef0a
 ha-card .center.group-climate .dial.rd .power-times.pt-off .pt-label svg{color:#fbbf24!important}
 ha-card .center.group-climate .dial.rd .power-times.pt-off .pt-time{color:#fde68a!important;background:linear-gradient(180deg,#4a3a0fe6,#30250ae6)!important;box-shadow:inset 0 0 0 calc(var(--rd) * .0045) #f5b82e,0 0 calc(var(--rd) * .025) #f59e0b88,inset 0 0 calc(var(--rd) * .02) #f59e0b55!important}
 /* Room temperature: large 7-segment digits, smaller decimal, small degree mark at the baseline. */
-ha-card .center.group-climate .dial.rd .temp{position:absolute!important;left:50%!important;top:50%!important;transform:translate(calc(-50% + var(--rd) * .035),-50%)!important;margin:0!important;display:flex!important;align-items:flex-end;white-space:nowrap;font-family:'7segment',monospace!important;font-weight:normal!important;font-size:calc(var(--rd) * .385)!important;line-height:1!important;letter-spacing:0!important;color:#fbfcfd!important;-webkit-text-stroke:.022em #fbfcfd;text-shadow:0 0 calc(var(--rd) * .012) #ffffff59,0 calc(var(--rd) * .004) calc(var(--rd) * .01) #000!important}
+ha-card .center.group-climate .dial.rd .temp{position:absolute!important;left:50%!important;top:50%!important;transform:translate(calc(-50% + var(--rd) * .035),-50%)!important;margin:0!important;display:flex!important;align-items:flex-end;white-space:nowrap;font-family:'7segment',monospace!important;font-weight:normal!important;font-size:calc(var(--rd) * .385)!important;line-height:1!important;letter-spacing:0!important;color:#fbfcfd!important;-webkit-text-stroke:.012em #fbfcfd;text-shadow:0 0 calc(var(--rd) * .012) #ffffff59,0 calc(var(--rd) * .004) calc(var(--rd) * .01) #000!important}
 ha-card .center.group-climate .dial.rd .temp .temp-int{letter-spacing:.02em!important}
 ha-card .center.group-climate .dial.rd .temp .temp-dec{font-size:.6em!important;letter-spacing:0!important;margin-left:-.06em}
 ha-card .center.group-climate .dial.rd .temp .temp-unit{display:inline-block!important;width:calc(var(--rd) * .086)!important;height:calc(var(--rd) * .078)!important;font-size:0!important;line-height:0!important;color:transparent!important;margin:0 0 calc(var(--rd) * .006) calc(var(--rd) * .03)!important;vertical-align:baseline!important;background:#fbfcfd;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 40'%3E%3Cpath d='M0 0h13v13H0z M4.3 4.3v4.4h4.4V4.3z' fill-rule='evenodd'/%3E%3Cpath d='M18.5 0h25l-5 6h-15z M16 2.2l5.5 5.3v10.3L16 20z M16 20l5.5 2.2v10.3L16 37.8z M23.5 34h15l5 6h-25z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 40'%3E%3Cpath d='M0 0h13v13H0z M4.3 4.3v4.4h4.4V4.3z' fill-rule='evenodd'/%3E%3Cpath d='M18.5 0h25l-5 6h-15z M16 2.2l5.5 5.3v10.3L16 20z M16 20l5.5 2.2v10.3L16 37.8z M23.5 34h15l5 6h-25z'/%3E%3C/svg%3E") center/contain no-repeat;filter:drop-shadow(0 0 calc(var(--rd) * .006) #ffffff66)}
 ha-card .center.group-climate .dial.rd .temp .sh-dots{height:auto}
 /* Target temperature between the two round buttons. */
 ha-card .center.group-climate .dial.rd .target{position:absolute!important;left:0!important;right:0!important;top:80%!important;bottom:auto!important;transform:translateY(-50%)!important;margin:0!important;text-align:center!important;line-height:1!important}
-ha-card .center.group-climate .dial.rd .target strong{display:inline-block!important;margin:0!important;font-family:'7segment',monospace!important;font-weight:normal!important;font-size:calc(var(--rd) * .165)!important;line-height:1!important;letter-spacing:.04em!important;color:#f7f9fb!important;-webkit-text-stroke:.022em #f7f9fb;text-shadow:0 0 calc(var(--rd) * .01) #ffffff4d!important}
+ha-card .center.group-climate .dial.rd .target strong{display:inline-block!important;margin:0!important;font-family:'7segment',monospace!important;font-weight:normal!important;font-size:calc(var(--rd) * .165)!important;line-height:1!important;letter-spacing:.04em!important;color:#f7f9fb!important;-webkit-text-stroke:.014em #f7f9fb;text-shadow:0 0 calc(var(--rd) * .01) #ffffff4d!important}
 ha-card .center.group-climate .dial.rd .target .target-dec{font-size:1em!important;letter-spacing:.04em!important}
 ha-card .center.group-climate .dial.rd .target .target-unit{font:400 calc(var(--target-unit-size,.25) * 1.6em)/1 Arial,Helvetica,sans-serif!important;margin-left:var(--target-unit-gap,4px)!important;vertical-align:top!important;letter-spacing:0!important}
 /* −/+ buttons: dark disc, orange ring and glow. */
@@ -1413,7 +1413,7 @@ ha-card .center.group-climate .dial.rd .adjust button svg{stroke-width:2.3}
 /* 0.5.1: editor position/size for every element inside the dial, relative to the reference defaults. */
 ha-card .center.group-climate .dial.rd .temp{transform:translate(calc(-50% + var(--rd) * .035 + var(--room-x,0) * var(--rd) / 100),calc(-50% + (var(--room-y,-9.5) + 9.5) * var(--rd) / 100)) scale(calc(var(--room-s,.95) / .95))!important}
 ha-card .center.group-climate .dial.rd .temp .temp-int{letter-spacing:calc(.07em + var(--room-letter-spacing,3.5px) - 3.5px)!important}
-ha-card .center.group-climate .dial.rd .temp .temp-dec{font-size:calc(var(--room-decimal-size,.66) * 1em)!important}
+ha-card .center.group-climate .dial.rd .temp .temp-dec{font-size:calc(var(--room-decimal-size,.8) * 1em)!important}
 ha-card .center.group-climate .dial.rd .temp .temp-unit{transform:scale(calc(var(--room-unit-size,.95) / .95));transform-origin:left bottom}
 ha-card .center.group-climate .dial.rd .target{transform:translateY(-50%) translate(calc(var(--target-x,0) * var(--rd) / 100),calc((var(--target-y,23.5) - 23.5) * var(--rd) / 100)) scale(calc(var(--target-s,2.01) / 2.01))!important}
 ha-card .center.group-climate .dial.rd .target strong{letter-spacing:calc(.08em + var(--target-letter-spacing,2px) - 2px)!important}
@@ -1886,7 +1886,7 @@ ${this._confirmDialog?`<div class="modal-backdrop confirm-backdrop" style="z-ind
   <div class="sh-hyst-desc">${tr('hyst_off_desc')}</div>
   <div class="sh-hyst-controls">
     <button class="sh-step-btn" data-hyst-step="off" data-step="-0.1">−</button>
-    <input type="range" class="sh-slider" data-hyst-slider="off" min="0" max="5" step="0.1" value="${Number(currentHOff).toFixed(1)}" />
+    <input type="range" class="sh-slider" data-hyst-slider="off" min="0.1" max="5" step="0.1" value="${Number(currentHOff).toFixed(1)}" />
     <button class="sh-step-btn" data-hyst-step="off" data-step="0.1">+</button>
   </div>
 </div>
@@ -2004,7 +2004,7 @@ ${(()=>{const ts=this._themeSched();return `<div class="menu-section ${tab==='th
     const menuCtls=[
       {key:'hyst_on',slider:'[data-hyst-slider="on"]',btn:'[data-hyst-step="on"]',out:'[data-hyst-val="on"]',min:0,max:5,step:.1,fmt:v=>v.toFixed(1)+' °C',
         apply:v=>svc('set_hysteresis',{hysteresis_on:v,hysteresis_off:this._menuCur('hyst_off')})},
-      {key:'hyst_off',slider:'[data-hyst-slider="off"]',btn:'[data-hyst-step="off"]',out:'[data-hyst-val="off"]',min:0,max:5,step:.1,fmt:v=>v.toFixed(1)+' °C',
+      {key:'hyst_off',slider:'[data-hyst-slider="off"]',btn:'[data-hyst-step="off"]',out:'[data-hyst-val="off"]',min:.1,max:5,step:.1,fmt:v=>v.toFixed(1)+' °C',
         apply:v=>svc('set_hysteresis',{hysteresis_on:this._menuCur('hyst_on'),hysteresis_off:v})},
       {key:'temp_step',live:true,slider:'[data-temp-step-slider]',btn:'[data-temp-step-btn]',out:'[data-temp-step-val]',min:.1,max:2,step:.1,fmt:v=>v.toFixed(1)+' °C',
         local:v=>{SH_WRITE_STORE(SH_TEMP_STEP_KEY,String(v));root.querySelectorAll('.adjust button[data-delta]').forEach(b=>{b.dataset.delta=String((Number(b.dataset.delta)<0?-1:1)*v);});root.querySelectorAll('[data-target-temp-step]').forEach(b=>{b.dataset.targetTempStep=String((Number(b.dataset.targetTempStep)<0?-1:1)*v);});},
@@ -2622,7 +2622,7 @@ class SmartHeatingCardEditor extends HTMLElement {
     const editorTheme=editorStoredTheme==='dark'||editorStoredTheme==='light'?editorStoredTheme:(this.config.theme||'light');
     const stateObj=this._hass?.states?.[this.config?.entity], a=stateObj?.attributes||{};
     const general=`<div class="field"><label>${this._ui('Ентіті пристрою')}</label><ha-entity-picker id="entity"></ha-entity-picker></div><div class="field"><label>${this._ui('Тема картки')}</label><div class="choices"><button type="button" data-theme-choice="light" class="${editorTheme==='light'?'active':''}">${this._ui('Світла')}</button><button type="button" data-theme-choice="dark" class="${editorTheme==='dark'?'active':''}">${this._ui('Темна')}</button></div></div>${(()=>{const l=String(c.layout||'auto');return `<div class="field"><label>${this._ui('Розкладка картки')}</label><div class="choices"><button type="button" data-layout-choice="auto" class="${l!=='mobile'&&l!=='wide'?'active':''}">${this._ui('Авто')}</button><button type="button" data-layout-choice="mobile" class="${l==='mobile'?'active':''}">${this._ui('Телефон')}</button><button type="button" data-layout-choice="wide" class="${l==='wide'?'active':''}">${this._ui('Широка')}</button></div></div>`;})()}${this._ctrl('Затримка відправки −/+ у Home Assistant','send_delay',{min:0,max:3000,step:100,unit:' мс',fallback:800})}`;
-    const layout=this._block('Прозорість',this._ctrl('Прозорість усіх блоків','blocks_opacity',{min:0,max:100,step:1,unit:'%',fallback:1})+this._ctrl('Прозорість панелі','panel_opacity',{min:0,max:100,step:1,unit:'%',fallback:1}))+this._block('Телефон (вузький екран): коло',this._ctrl('Відступ над колом','m_dial_top',{min:-200,max:120,step:1,unit:'px'})+this._ctrl('Відступ під колом','m_dial_bottom',{min:-200,max:120,step:1,unit:'px'})+`<div class="field"><p style="color:#8898a8;font-size:11px;margin:0">${this._ui('Від’ємні значення підтягують коло під верхні блоки, а нижні блоки — на коло. Коло завжди лежить шаром під блоками.')}</p></div>`)+this._block('Загальна розкладка',this._ctrl('Пропорція картки (Шир/Вис)','screen_aspect_ratio',{min:1.2,max:2.5,step:.05,unit:''})+this._ctrl('Заокруглення картки','card_radius',{min:0,max:100,step:1,unit:'px'})+this._ctrl('Вертикальний зсув вмісту','row_offset_y',{min:-100,max:140,step:.5,unit:'%'})+this._ctrl('Ширина внутрішньої рамки','frame_width',{min:0,max:8,step:.1,unit:''}));
+    const layout=this._block('Прозорість',this._ctrl('Прозорість усіх блоків','blocks_opacity',{min:0,max:100,step:1,unit:'%',fallback:1})+this._ctrl('Прозорість панелі','panel_opacity',{min:0,max:100,step:1,unit:'%',fallback:1}))+this._block('Телефон (вузький екран): коло',this._ctrl('Відступ над колом','m_dial_top',{min:-200,max:120,step:1,unit:'px'})+this._ctrl('Відступ під колом','m_dial_bottom',{min:-200,max:120,step:1,unit:'px'})+`<div class="field"><p style="color:#8898a8;font-size:11px;margin:0">${this._ui('Від’ємні значення підтягують коло під верхні блоки, а нижні блоки — на коло. Коло завжди лежить шаром під блоками.')}</p></div>`)+this._block('Загальна розкладка',this._ctrl('Пропорція картки (Шир/Вис)','screen_aspect_ratio',{min:1.2,max:2.5,step:.01,unit:''})+this._ctrl('Заокруглення картки','card_radius',{min:0,max:100,step:1,unit:'px'})+this._ctrl('Вертикальний зсув вмісту','row_offset_y',{min:-100,max:140,step:.5,unit:'%'})+this._ctrl('Ширина внутрішньої рамки','frame_width',{min:0,max:8,step:.1,unit:''}));
     const lbInner=(k,texts=true)=>this._ctrl('Висота блоку (частка колонки)','lb_'+k+'_h',{min:20,max:400,step:1,unit:''})+(texts?this._block('Розмір текстів',this._textSizes('lb_'+k)):'')+this._block('Вміст блоку',this._place('lb_'+k));
     const left=this._block('Колонка ліворуч (5 блоків)',this._placeXY('left')+this._ctrl('Ширина колонки','lb_width',{min:10,max:48,step:.1,unit:'%'})+this._ctrl('Висота колонки','lb_height',{min:20,max:100,step:.1,unit:'%'})+this._ctrl('Відступ від кола','lb_gap',{min:0,max:8,step:.1,unit:'%'})+this._ctrl('Проміжок між блоками','lb_spacing',{min:0,max:8,step:.05,unit:'%'})+this._ctrl('Заокруглення кутів','lb_radius',{min:0,max:6,step:.1,unit:'%'}))
       +this._block('1 · HEAT',this._toggle('Показувати блок HEAT','heat_visible')+lbInner('heat'))
