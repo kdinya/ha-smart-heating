@@ -16,11 +16,9 @@ CARD = ROOT / "www/smart-heating-card.js"
 BUNDLED_CARD = COMPONENT / "www/smart-heating-card.js"
 
 #: Blocks that get a --<id>-x / -y / -s triplet from the card.
-GROUPS = ("weather", "climate", "panel")
-ITEMS = (
-    "brand", "brand_icon", "date", "clock", "signal", "outdoor", "wind", "rain",
-    "dial", "room", "target", "adjust", "humidity", "scheme",
-)
+#: 1.1.0 redesign: the left/right blocks are laid out as rails (lb_/rb_ sliders), the rest are placed.
+GROUPS = ("climate", "panel")
+ITEMS = ("room", "target", "adjust", "power", "effect")
 
 
 def card_source() -> str:
@@ -166,11 +164,13 @@ class CardContractTests(unittest.TestCase):
     def test_scalar_sliders_are_declared(self):
         keys = set(re.findall(r"this\._ctrl\('[^']*','([a-z_0-9]+)'", card_source()))
         for key in (
-            "screen_aspect_ratio", "card_radius", "row_offset_y", "header_inner_y",
-            "line_y", "adjust_gap", "adjust_icon_size", "adjust_button_size",
+            "screen_aspect_ratio", "card_radius", "row_offset_y",
+            "adjust_gap", "adjust_icon_size", "adjust_button_size",
             "room_letter_spacing", "room_decimal_size", "room_unit_size",
             "target_letter_spacing", "target_decimal_size", "target_unit_size",
-            "target_unit_gap", "panel_h", "panel_gap", "effect_opacity",
+            "target_unit_gap", "panel_h", "panel_btn_gap", "effect_opacity",
+            "blocks_opacity", "panel_opacity", "send_delay",
+            "lb_width", "lb_height", "lb_gap", "rb_width", "rb_height", "rb_gap",
         ):
             self.assertIn(key, keys, key)
 
@@ -188,6 +188,10 @@ class CardContractTests(unittest.TestCase):
         # Provided by the Home Assistant theme, not by this card.
         emitted = {"--primary-text-color", "--divider-color", "--card-background-color"}
         emitted |= {f"--{name}" for name in re.findall(r"--([a-z-]+):", card)}
+        # Theme tokens are set at runtime: --sh-<camelCase key as kebab-case> from SH_DESIGN_TOKENS.
+        tokens = card[card.index("const SH_DESIGN_TOKENS"):card.index("});", card.index("const SH_DESIGN_TOKENS"))]
+        emitted |= {"--sh-" + re.sub(r"[A-Z]", lambda m: "-" + m.group(0).lower(), key)
+                    for key in re.findall(r"\b([a-z][A-Za-z]*):", tokens)}
         for prefix in GROUPS + ITEMS:
             dashed = prefix.replace("_", "-")
             emitted |= {f"--{dashed}-{axis}" for axis in "xys"}
@@ -202,7 +206,10 @@ class CardContractTests(unittest.TestCase):
 
     def test_browser_storage_goes_through_guarded_helpers(self):
         card = card_source()
-        self.assertEqual(card.count("localStorage."), 2)
+        # Every localStorage access lives in the two guarded helpers (read also migrates beta keys once).
+        start = card.index("const SH_READ_STORE")
+        end = card.index("const SH_GET_STORE_JSON")
+        self.assertEqual(card.count("localStorage."), card[start:end].count("localStorage."))
         self.assertIn("const SH_READ_STORE", card)
         self.assertIn("const SH_WRITE_STORE", card)
 
