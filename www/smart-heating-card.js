@@ -1,6 +1,8 @@
 /* Smart Heating Card Beta 0.7.0 — reference-aligned graphite glass controller */
 const SH_VERSION = '1.1.1';
 const SH_CANVAS_W = 1280;
+/* 1.1.1 perf: one Intl formatter per locale+format. Date#toLocale*String builds a new formatter on every call; the card formats the clock, date and outage times on every update. */
+const SH_DTF=new Map();function shDateFmt(d,locale,opts){const k=String(locale)+'|'+JSON.stringify(opts);let f=SH_DTF.get(k);if(!f){try{f=new Intl.DateTimeFormat(locale,opts);}catch(e){f=new Intl.DateTimeFormat(undefined,opts);}if(SH_DTF.size>32)SH_DTF.clear();SH_DTF.set(k,f);}return f.format(d);}
 /* 0.8.0: narrow screens are drawn on a fixed 400 × 852 px phone canvas and scaled to the card width. */
 /* 0.9.0: realistic GPU-only dial flame, block/panel opacity, phone dial spacing, taps pass through side blocks to the −/+ buttons. */
 /* 1.1.1 perf: each flame tongue is one pre-drawn SVG picture (shape, colour and core) instead of a gradient box
@@ -559,7 +561,7 @@ class SmartHeatingCard extends HTMLElement {
   _tickClock(){this._applyThemeSchedule(false);if(!this.shadowRoot||(typeof document!=='undefined'&&document.hidden))return;const lang=this._language(),locale=SH_DICT[lang]?.locale||'uk-UA',now=new Date();const date=this.shadowRoot.querySelector('.clock .date'),time=this.shadowRoot.querySelector('.clock-time');const rt=this.shadowRoot.querySelector('.rb-time'),rd=this.shadowRoot.querySelector('.rb-date');
     /* Only text that really changed is written (once a minute instead of every 10 s), and only its own part is re-checked on the next render. */
     const put=(el,v)=>{if(el&&el.textContent!==v){el.textContent=v;this._dirtyParts(el);}};
-    put(date,now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase());put(time,now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'}));put(rt,this._rbTime(locale,now));put(rd,this._rbDate(locale,now));}
+    put(date,shDateFmt(now,locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase());put(time,shDateFmt(now,locale,{hour:'2-digit',minute:'2-digit'}));put(rt,this._rbTime(locale,now));put(rd,this._rbDate(locale,now));}
   _language(){const saved=SH_SHARED_GET(this._hass,this.config?.entity,'language')||SH_READ_STORE(SH_LANG_KEY);if(saved)return saved;
     if(this.config?.language)return this.config.language;
     const hl=this._hass?.locale?.language||this._hass?.language;
@@ -848,7 +850,10 @@ class SmartHeatingCard extends HTMLElement {
   }
   /* 0.10.0: block shapes are measured only when the geometry can have changed (first draw, resize, layout settings,
      a block shown or hidden), not on every temperature update: measuring forces the browser to lay out the page. */
-  _scheduleLeftLayout(force){if(typeof requestAnimationFrame!=='function'||this._lbFrame)return;if(!force&&this._layoutSig!==undefined&&this._layoutSig===this._layoutDone)return;this._lbFrame=requestAnimationFrame(()=>{this._lbFrame=null;this._layoutDone=this._layoutSig;try{this._layoutLeft();}catch(err){console.warn('Smart Heating card: left layout',err);}try{this._layoutRight();}catch(err){console.warn('Smart Heating card: right layout',err);}});}
+  _scheduleLeftLayout(force){if(typeof requestAnimationFrame!=='function'||this._lbFrame)return;this._layoutSig=this._geomSig();if(!force&&this._layoutDone!==undefined&&this._layoutSig===this._layoutDone)return;this._lbFrame=requestAnimationFrame(()=>{this._lbFrame=null;this._layoutDone=this._layoutSig;try{this._layoutLeft();}catch(err){console.warn('Smart Heating card: left layout',err);}try{this._layoutRight();}catch(err){console.warn('Smart Heating card: right layout',err);}});}
+  /* 1.1.1 perf: what the block shapes depend on — card config, layout mode and which blocks are shown. A temperature or text change
+     does not change it, so the shapes are not re-measured (a forced page layout) on every Home Assistant update. Resize forces it. */
+  _geomSig(){const p=this._partsNext||{};let vis='';for(const k in p){if(!/^(lcol|rcol|mlt|mrt|mlc|mrc)$/.test(k))continue;const m=p[k].match(/data-[lr]b="\w+" style="[^"]*"/g)||[];vis+=k+':'+m.map(x=>x.includes('display:none')?0:1).join('')+';';}let cfg='';try{cfg=JSON.stringify(this.config||{});}catch(e){}return (this._mobile?'m':'w')+'|'+vis+'|'+cfg;}
   /* Shapes every left block: rounded left corners, right edge = arc concentric with the dial bezel plus a gap. */
   _layoutLeft(){
     const root=this.shadowRoot;if(!root||this._mobile)return;
@@ -869,9 +874,9 @@ class SmartHeatingCard extends HTMLElement {
       d+=`L${P(f(h-q))} ${P(h-q)}C${P(f(h-K*q))} ${P(h-K*q)} ${P(bx-K*q)} ${P(h)} ${P(bx-q)} ${P(h)}H${P(q)}A${P(q)} ${P(q)} 0 0 1 0 ${P(h-q)}V${P(q)}A${P(q)} ${P(q)} 0 0 1 ${P(q)} 0Z`;
       paths[key]=d;
       let minX=w;for(let y=0;y<=h;y+=Math.max(1,h/24))minX=Math.min(minX,f(y));const cut=P(Math.max(0,w-minX))+'px';
-      const meta=this._lbMeta||(this._lbMeta={});meta['l'+key]=';--lb-cut:'+cut;if(el.style.getPropertyValue('--lb-cut')!==cut)el.style.setProperty('--lb-cut',cut);
-      const glass=el.querySelector('.lb-glass');if(glass&&glass.style.clipPath!==`path("${d}")`)glass.style.clipPath=`path('${d}')`;
-      el.querySelectorAll('.lb-edge .lb-p').forEach(p=>{if(p.getAttribute('d')!==d)p.setAttribute('d',d);});if(!el.classList.contains('lb-shaped'))el.classList.add('lb-shaped');this._dirtyParts();
+      const meta=this._lbMeta||(this._lbMeta={});meta['l'+key]=';--lb-cut:'+cut;let ch=false;if(el.style.getPropertyValue('--lb-cut')!==cut){el.style.setProperty('--lb-cut',cut);ch=true;}
+      const glass=el.querySelector('.lb-glass');if(glass&&glass.style.clipPath!==`path("${d}")`){glass.style.clipPath=`path('${d}')`;ch=true;}
+      el.querySelectorAll('.lb-edge .lb-p').forEach(p=>{if(p.getAttribute('d')!==d){p.setAttribute('d',d);ch=true;}});if(!el.classList.contains('lb-shaped')){el.classList.add('lb-shaped');ch=true;}if(ch)this._dirtyParts(el);
     });
   }
   _renderClimateDial(view) {
@@ -882,8 +887,8 @@ class SmartHeatingCard extends HTMLElement {
   _renderConnectionRail(view) {
     return `<div class="side rb-placeholder" aria-hidden="true"></div>`;
   }
-  _rbTime(locale,now){return now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});}
-  _rbDate(locale,now){const t=now.toLocaleDateString(locale,{weekday:'short',day:'numeric',month:'long',year:'numeric'});return t.charAt(0).toUpperCase()+t.slice(1);}
+  _rbTime(locale,now){return shDateFmt(now,locale,{hour:'2-digit',minute:'2-digit'});}
+  _rbDate(locale,now){const t=shDateFmt(now,locale,{weekday:'short',day:'numeric',month:'long',year:'numeric'});return t.charAt(0).toUpperCase()+t.slice(1);}
   /* D5: four glass blocks on the right. Their left edge is a concentric arc around the dial (see _layoutRight). */
   _renderRightColumn(view,keys,extra) {
     const {signalInfo,humidityVisible,humidity,isLabelOn,getLabel,tr,hasAnyContact,hasContact1,hasContact2,contact1On,contact2On,alert1,alert2}=view;
@@ -930,9 +935,9 @@ class SmartHeatingCard extends HTMLElement {
       d+=`L${P(f(q))} ${P(q)}C${P(f(K*q))} ${P(K*q)} ${P(tx+K*q)} 0 ${P(tx+q)} 0Z`;
       paths[key]=d;
       const inset=P(f(h/2))+'px';let maxX=0;for(let y=0;y<=h;y+=Math.max(1,h/24))maxX=Math.max(maxX,f(y));const cut=P(maxX)+'px';
-      const meta=this._lbMeta||(this._lbMeta={});meta['r'+key]=';--rb-inset:'+inset+';--rb-cut:'+cut;if(el.style.getPropertyValue('--rb-inset')!==inset)el.style.setProperty('--rb-inset',inset);if(el.style.getPropertyValue('--rb-cut')!==cut)el.style.setProperty('--rb-cut',cut);
-      const glass=el.querySelector('.lb-glass');if(glass&&glass.style.clipPath!==`path("${d}")`)glass.style.clipPath=`path('${d}')`;
-      el.querySelectorAll('.lb-edge .lb-p').forEach(p=>{if(p.getAttribute('d')!==d)p.setAttribute('d',d);});if(!el.classList.contains('lb-shaped'))el.classList.add('lb-shaped');this._dirtyParts();
+      const meta=this._lbMeta||(this._lbMeta={});meta['r'+key]=';--rb-inset:'+inset+';--rb-cut:'+cut;let ch=false;if(el.style.getPropertyValue('--rb-inset')!==inset){el.style.setProperty('--rb-inset',inset);ch=true;}if(el.style.getPropertyValue('--rb-cut')!==cut){el.style.setProperty('--rb-cut',cut);ch=true;}
+      const glass=el.querySelector('.lb-glass');if(glass&&glass.style.clipPath!==`path("${d}")`){glass.style.clipPath=`path('${d}')`;ch=true;}
+      el.querySelectorAll('.lb-edge .lb-p').forEach(p=>{if(p.getAttribute('d')!==d){p.setAttribute('d',d);ch=true;}});if(!el.classList.contains('lb-shaped')){el.classList.add('lb-shaped');ch=true;}if(ch)this._dirtyParts(el);
     });
   }
   _renderBottomRail(view) {
@@ -1039,7 +1044,7 @@ class SmartHeatingCard extends HTMLElement {
     if(a.inverter_template){const inv=a.power_mode==='inverter';const pc=inv?'#facc15':'#22c55e';const tip=[tr(inv?'power_inverter':'power_grid'),powerErr?tr('power_tpl_error')+': '+powerErr:''].filter(Boolean).join(' · ');
       const svg=inv?'<rect x="2.5" y="4" width="19" height="15" rx="2.6"/><rect x="5" y="6.6" width="8.4" height="5.4" rx="1" stroke-width="1.2"/><path d="M6.1 9.4c.7-1.9 1.4-1.9 2.1 0s1.4 1.9 2.1 0 1.4-1.9 2 0" stroke-width="1.1"/><path d="M15.6 7.2h3.4M15.6 9.3h3.4M15.6 11.4h3.4" stroke-width="1.1"/><circle class="pw-led" cx="6.4" cy="15.6" r="1" fill="currentColor" stroke="none"/><path d="M17.9 13.6l-2 3h1.9l-1 2.3" stroke-width="1.2"/><path d="M5.5 19v1.8M18.5 19v1.8"/>':'<path d="M12 2.4 10.4 6.6 8.2 21.6M12 2.4l1.6 4.2 2.2 15"/><path d="M4.4 6.6h15.2M6 11h12" stroke-width="1.5"/><path d="M10.4 6.6 13.4 11M13.6 6.6 10.6 11M10.1 11l4.4 5.3M13.9 11l-4.4 5.3M9.3 16.3h5.4M9.5 16.3l5.6 5.3M14.5 16.3l-5.6 5.3" stroke-width="1"/><path d="M4.8 6.6v1.9M19.2 6.6v1.9M6.4 11v1.9M17.6 11v1.9" stroke-width="1.4"/><path d="M5.6 21.6h12.8"/>';
       powerIcon=`<span class="power-icon" title="${this.safe(tip)}" style="display:inline-flex;align-items:center;gap:2px;align-self:center;color:${pc};filter:drop-shadow(0 0 4px ${pc}88)"><svg class="pw-svg ${inv?'is-inv':'is-grid'}" viewBox="0 0 24 24" style="width:clamp(20px,3.8cqw,54px);height:clamp(20px,3.8cqw,54px);fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round">${svg}</svg>${powerErr?'<svg class="pw-warn" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6 21.6 20.4H2.4Z"/><path d="M12 9.6v5"/><circle cx="12" cy="17.5" r=".95" fill="currentColor" stroke="none"/></svg>':''}</span>`;}
-    const nowMs=Date.now();const futureMs=iso=>{const ms=iso?new Date(iso).getTime():NaN;return Number.isFinite(ms)&&ms>nowMs?ms:null;};const fmtPower=ms=>{const d=new Date(ms);const t=tr('power_at')+' '+d.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();const diff=Math.round((day(d)-day(new Date(nowMs)))/86400000);return diff===0?t:diff===1?tr('power_tomorrow')+' '+t:d.toLocaleDateString(locale,{day:'2-digit',month:'2-digit'})+' '+t;};
+    const nowMs=Date.now();const futureMs=iso=>{const ms=iso?new Date(iso).getTime():NaN;return Number.isFinite(ms)&&ms>nowMs?ms:null;};const fmtPower=ms=>{const d=new Date(ms);const t=tr('power_at')+' '+shDateFmt(d,locale,{hour:'2-digit',minute:'2-digit'});const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();const diff=Math.round((day(d)-day(new Date(nowMs)))/86400000);return diff===0?t:diff===1?tr('power_tomorrow')+' '+t:shDateFmt(d,locale,{day:'2-digit',month:'2-digit'})+' '+t;};
     /* Only the nearest upcoming event: "power goes off at …" or "power comes back at …". */
     const offMs=a.outage_entity?futureMs(a.power_next_outage):null;const onMs=a.power_back_entity?futureMs(a.power_back_at):null;const nextOff=offMs!==null&&(onMs===null||offMs<=onMs);
     const powerTimes=nextOff?tr('power_off_at')+' '+fmtPower(offMs):onMs!==null?tr('power_on_at')+' '+fmtPower(onMs):'';
@@ -1056,7 +1061,7 @@ class SmartHeatingCard extends HTMLElement {
     if(a.outage_entity){
       const mode=a.power_mode||'normal';const ico=(on,color,run,tip,svg,kind)=>`<span class="sh-status-icon" data-status="${kind}" data-on="${on?1:0}" title="${this.safe(tip)}" style="display:inline-flex;color:${on?color:'#64748b'};opacity:${on?1:.4};${on?`filter:drop-shadow(0 0 4px ${color}88);`:''}${run?'animation:sh-status-pulse 1.6s ease-in-out infinite;':''}"><svg viewBox="0 0 24 24" style="width:clamp(14px,3.2cqw,44px);height:clamp(14px,3.2cqw,44px);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round">${svg}</svg></span>`;
       const preOff=mode==='pre_outage';const preRun=mode==='preheat';
-      const checkAt=a.power_preheat_at?new Date(a.power_preheat_at):null;const checkStr=checkAt&&Number.isFinite(checkAt.getTime())?' · '+tr('st_check_at')+' '+tr('power_at')+' '+checkAt.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'}):'';
+      const checkAt=a.power_preheat_at?new Date(a.power_preheat_at):null;const checkStr=checkAt&&Number.isFinite(checkAt.getTime())?' · '+tr('st_check_at')+' '+tr('power_at')+' '+shDateFmt(checkAt,locale,{hour:'2-digit',minute:'2-digit'}):'';
       outageStatus+=ico(outageOn,'#f0283a',preOff,tr(preOff?'st_pre_outage':outageOn?'st_outage_on':'st_outage_off'),'<path d="M9 2.2v4.3M15 2.2v4.3"/><path d="M5.8 6.5h12.4v3.6a6.2 6.2 0 0 1-12.4 0Z"/><path d="M12 9.4c-.9 1.2-1.4 2-1.4 2.6a1.4 1.4 0 0 0 2.8 0c0-.6-.5-1.4-1.4-2.6Z" fill="currentColor" stroke-width="1"/><path d="M12 16.3v3.2"/><circle cx="12" cy="21" r="1.4"/>'+(outageOn?'':'<path d="M3 3l18 18"/>'),'outage')
         +ico(preheatOn,'#ff9418',preheatOn&&preRun,tr(preRun&&preheatOn?'st_preheat_run':preheatOn?'st_preheat_on':'st_preheat_off')+(preheatOn&&!preRun?checkStr:''),'<path d="M8.6 14.3V5.2a2.6 2.6 0 0 1 5.2 0v9.1a4.6 4.6 0 1 1-5.2 0Z"/><path d="M11.2 8.6v8.4"/><circle cx="11.2" cy="18.3" r="1.7" fill="currentColor"/><path d="M13.8 7.4h1.6M13.8 10.4h1.6" stroke-width="1.3"/><path d="M19 2.6v5.2M16.4 5.2h5.2"/>','preheat')
         ;
@@ -1084,7 +1089,7 @@ class SmartHeatingCard extends HTMLElement {
     <button type="button" data-od-save="1"${invalid?' disabled':''} style="padding:7px 18px;border-radius:8px;background:var(--orange);border:none;color:#0a1014;font-weight:700;cursor:${invalid?'not-allowed':'pointer'};opacity:${invalid?.4:1}">${tr('save')}</button>
   </div>
 </section></div>`;}
-    const now=new Date();const date=now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase(),time=now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});
+    const now=new Date();const date=shDateFmt(now,locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase(),time=shDateFmt(now,locale,{hour:'2-digit',minute:'2-digit'});
     const cardStyle = `--card-ratio:${cardRatio};${designTokenVars}--screen-ratio:${screenRatio};${groupVars}${itemVars}--room-letter-spacing:${roomLetterSpacing}px;--room-decimal-size:${roomDecimalSize};--room-unit-size:${roomUnitSize};--target-letter-spacing:${targetLetterSpacing}px;--target-decimal-size:${targetDecimalSize};--target-unit-size:${targetUnitSize};--target-unit-gap:${targetUnitGap}px;--adjust-icon-size:${adjustIconSize}px;--row-offset:${rowOffset};--card-radius:${cardRadius}px;--frame-width:${frameWidth};--header-inner-y:${n('header_inner_y')};--brand-group-x:${n('brand_group_x')};--brand-group-y:${n('brand_group_y')};--date-group-x:${n('date_group_x')};--date-group-y:${n('date_group_y')};--line-y:${n('line_y')};--adjust-gap:${adjustGap}px;--adjust-gap-k:${adjustGap/SH_DEFAULTS.adjust_gap};--adjust-btn-k:${buttonSize/SH_DEFAULTS.adjust_button_size};--adjust-icon-k:${adjustIconSize/SH_DEFAULTS.adjust_icon_size};--adjust-button-size:${buttonSize}px;--panel-h:${SH_CLAMP(this.config.panel_h,-20,40,SH_DEFAULTS.panel_h)};--effect-x:${n('effect_x')};--effect-y:${n('effect_y',-2)};--effect-s:${SH_CLAMP(n('effect_s'),.25,2.5,SH_DEFAULTS.effect_s)};--effect-opacity:${SH_CLAMP(n('effect_opacity'),.1,1,SH_DEFAULTS.effect_opacity)};--panel-gap:${SH_CLAMP(n('panel_gap'),0,20,SH_DEFAULTS.panel_gap)};--panel-bgap:${SH_CLAMP(n('panel_btn_gap'),0,30,SH_DEFAULTS.panel_btn_gap)};--panel-r:${SH_CLAMP(n('panel_radius'),0,10,SH_DEFAULTS.panel_radius)};--panel-button-size:${SH_CLAMP(n('panel_button_size'),.5,2,SH_DEFAULTS.panel_button_size)};--blk-o:${Math.min(1,SH_CLAMP(n('blocks_opacity'),0,2,1))};--blk-solid:${Math.max(0,SH_CLAMP(n('blocks_opacity'),0,2,1)-1)};--pnl-o:${Math.min(1,SH_CLAMP(n('panel_opacity'),0,2,1))};--pnl-solid:${Math.max(0,SH_CLAMP(n('panel_opacity'),0,2,1)-1)};--m-top:${SH_CLAMP(n('m_dial_top'),-200,120,0)};--m-bot:${SH_CLAMP(n('m_dial_bottom'),-200,120,0)}`;
     const renderView = {powerIcon,date,time,signalInfo,tr,getLabel,isLabelOn,activeProgId,ecoTimerActive,currentSlotIsEco,ecoTemp,targetStr,outdoorVisible,outdoor,windVisible,wind,rainVisible,rain,rainIcon,showFlame,enabled,themeClass,heating,flameDim,powerLine,room,roomInt,roomDec,targetInt,targetDec,currentTempStep,humidityVisible,humidity,hasAnyContact,hasContact1,hasContact2,contact1On,contact2On,alert1,alert2,outageOn,outageStatus,relayMismatch};
     {const c=this.config;this._layoutSig=cardStyle+'|'+this._mobile+'|'+[outdoorVisible,windVisible,rainVisible,humidityVisible,hasAnyContact,c.heat_visible,c.status_visible,c.clock_visible,c.scheme_visible,c.extra_visible,c.rb_signal_visible,c.rb_date_visible].join(',');}
@@ -1420,7 +1425,7 @@ ha-card .center.group-climate .dial.rd:not(.rd-fx) .dial-fx{display:none!importa
 .dial.rd .rd-face{inset:7.2%;background:linear-gradient(218deg,#33373d 0%,#2a2e34 24%,#1d2025 41%,#141619 41.4%,#101215 62%,#0b0d10 100%);box-shadow:0 0 0 calc(var(--rd) * .003) #7d8791,0 0 0 calc(var(--rd) * .006) #12161a,inset 0 0 calc(var(--rd) * .06) #000,inset 0 calc(var(--rd) * .006) calc(var(--rd) * .01) #ffffff14}
 ha-card.sh-theme-light .dial.rd .rd-metal{background:conic-gradient(from 0deg,#f7f9fb 0deg,#d4dade 45deg,#a7b0b8 100deg,#c8ced3 150deg,#9aa3ab 200deg,#bfc6cc 260deg,#e9edf0 320deg,#f7f9fb 360deg);box-shadow:0 calc(var(--rd) * .02) calc(var(--rd) * .05) #64748b66}
 ha-card.sh-theme-light .dial.rd .rd-groove{background:#2a3037}
-ha-card .center.group-climate .dial.rd .dial-content{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;display:block!important;padding:0!important;z-index:3!important;pointer-events:none}
+ha-card .center.group-climate .dial.rd .dial-content{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;display:block!important;padding:0!important;z-index:3!important;pointer-events:none}/* 1.1.1 perf: the texts that change on state updates (dial temperatures, block values, clock, outage line) are drawn on their own GPU layers. Before, a new digit re-rasterised the card layer under it (dial bezel, glows, drop-shadows, masks): ~0.5 s per update on a tablet. */.dial-content,.lb-in,.power-times{will-change:transform}:host(.sh-lite) .dial-content,:host(.sh-lite) .lb-in,:host(.sh-lite) .power-times{will-change:auto}
 /* Power schedule line: bulb + label, green time pill. */
 ha-card .center.group-climate .dial.rd .power-times{--pt-d:var(--rd);position:absolute!important;z-index:4!important;top:15.2%!important;left:50%!important;transform:translateX(-50%)!important;max-width:70%;display:flex!important;flex-direction:column;align-items:center;gap:calc(var(--rd) * .012)!important;text-shadow:none!important}
 ha-card .center.group-climate .dial.rd .power-times .pt-label{height:calc(var(--rd) * .06);gap:calc(var(--rd) * .022)!important;font:500 calc(var(--rd) * .048)/1 Arial,Helvetica,sans-serif!important;letter-spacing:.02em!important;color:#d9dee4!important}
