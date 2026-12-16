@@ -404,7 +404,16 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   pe._powerDraft.preheat_lead_min = '20'; pe._powerDraft.preheat_delta = '0.1'; pe.render();
   q('[data-power-save]').click();
   const ph2 = calls[calls.length - 1][2];
-  if (ph2.preheat_enabled !== true || ph2.preheat_lead_min !== 20 || ph2.preheat_delta !== 0.1) throw new Error('pre-heat not saved: ' + JSON.stringify(ph2));
+  if (ph2.preheat_enabled !== true || ph2.preheat_lead_min !== 20 || ph2.preheat_delta !== 0.1 || ph2.preheat_mode !== 'below') throw new Error('pre-heat not saved: ' + JSON.stringify(ph2));
+  // pre-heat start rule: three choices; "target + turn-off delta" hides the value field
+  if (q('[data-power-mode]') === null || pe.shadowRoot.querySelectorAll('[data-power-mode]').length !== 3) throw new Error('pre-heat mode choices missing');
+  q('[data-power-mode="off_delta"]').click();
+  if (q('[data-power="preheat_delta"]') || !q('[data-preheat-off-hint]')) throw new Error('off_delta should hide the value');
+  q('[data-power-mode="above"]').click();
+  if (!q('[data-power="preheat_delta"]') || !q('[data-power-mode="above"]').classList.contains('active')) throw new Error('above should show the value');
+  q('[data-power-save]').click();
+  if (calls[calls.length - 1][2].preheat_mode !== 'above') throw new Error('pre-heat mode not saved');
+  pe._powerDraft.preheat_mode = 'below'; pe.render();
   q('[data-power-toggle="outage_control_enabled"]').click();
   for (const k of ['outage_pre_off_min', 'outage_resume_min', 'preheat_lead_min', 'preheat_delta']) if (q(`[data-power="${k}"]`)) throw new Error(k + ' shown with schedule control off');
   if (q('[data-power-toggle="preheat_enabled"]')) throw new Error('pre-heat switch shown with schedule control off');
@@ -457,11 +466,16 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   sq('[data-od-save]').click();
   if (occ.length) throw new Error('invalid settings saved from the window');
   oc._outageDraft.outage_pre_off_min = 5; oc.render();
+  if (oc.shadowRoot.querySelectorAll('[data-od-mode]').length !== 3 || sq('[data-od-mode="below"]').getAttribute('aria-pressed') !== 'true') throw new Error('window pre-heat mode wrong');
+  sq('[data-od-mode="off_delta"]').click();
+  if (sq('[data-od-val="preheat_delta"]') || !sq('[data-od-off-hint]')) throw new Error('window off_delta should hide the value');
+  sq('[data-od-mode="above"]').click();
+  if (!sq('[data-od-val="preheat_delta"]')) throw new Error('window above should show the value');
   sq('[data-od-step="preheat_delta"][data-delta="0.1"]').click();
   sq('[data-od-save]').click();
   await new Promise(r => setTimeout(r, 0));
   const sv = occ[occ.length - 1];
-  if (!sv || sv[1] !== 'set_power_outage' || sv[2].outage_pre_off_min !== 5 || sv[2].preheat_delta !== 0.2 || sv[2].preheat_lead_min !== 20) throw new Error('window settings not saved: ' + JSON.stringify(sv));
+  if (!sv || sv[1] !== 'set_power_outage' || sv[2].outage_pre_off_min !== 5 || sv[2].preheat_delta !== 0.2 || sv[2].preheat_lead_min !== 20 || sv[2].preheat_mode !== 'above') throw new Error('window settings not saved: ' + JSON.stringify(sv));
   for (const k of ['outage_entity', 'power_back_entity', 'inverter_template']) if (k in sv[2]) throw new Error('window must not touch ' + k);
   if (sq('.outage-backdrop')) throw new Error('window should close after saving');
   // switching the schedule off hides the rest
