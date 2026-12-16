@@ -27,7 +27,7 @@
 
 Під час запуску інтеграція автоматично:
 
-1. подає `www/smart-heating-card.js` за адресою `/hacsfiles/ha-smart-heating/smart-heating-card.js?v=<версія>&build=<build>` (зараз `v=1.0.9`, `build` змінюється при кожній публікації);
+1. подає `www/smart-heating-card.js` за адресою `/hacsfiles/ha-smart-heating/smart-heating-card.js?v=<версія>&build=<build>` (зараз `v=1.1.0`, `build` змінюється при кожній публікації);
 2. завантажує картку в браузер ще до малювання дашборду (`add_extra_js_url`);
 3. у дашбордах у режимі **storage** (звичайний, з UI) створює один ресурс типу `JavaScript module` — маленький завантажувач (`data:text/javascript,...`), який підтягує файл картки з адреси вище й повторює спробу, поки Home Assistant ще стартує.
 
@@ -57,17 +57,19 @@ entity: climate.gazovyi_kotel
 
 Поле `entity` — сутність клімату, створена інтеграцією. Кнопки змінюють цільову температуру з кроком 0,5 °C.
 
+З версії 1.1.0 картка має новий дизайн, розроблений і перевірений у [ha-smart-heating-card-beta](https://github.com/kdinya/ha-smart-heating-card-beta). Картки з `type: custom:smart-heating-card-beta` продовжують працювати і без beta-репозиторію, але краще змінити тип на `custom:smart-heating-card` і видалити beta з HACS та ресурсів Lovelace.
+
 ## Логіка гістерезісу
 
 Котел вмикається, коли кімнатна температура нижча або дорівнює `цільова температура − гістерезіс`, і вимикається, коли досягає цільової температури. Значення цілі: 5–35 °C, гістерезісу: 0,1–5 °C.
 
 ## Ліцензія
 
-MIT. Поточна версія: **1.0.9**. Дивіться [CHANGELOG.md](CHANGELOG.md) для історії змін.
+MIT. Поточна версія: **1.1.0**. Дивіться [CHANGELOG.md](CHANGELOG.md) для історії змін.
 
 ## English
 
-Current version: **1.0.9**.
+Current version: **1.1.0**.
 
 Smart Heating is a local Home Assistant custom integration for hysteresis-based room heating control. It creates a climate entity, target-temperature and hysteresis number entities, optional switch entities, and an adaptive Lovelace card. The integration does not require a cloud account or external Python packages.
 
@@ -97,6 +99,8 @@ Add the following card after the integration has created the climate entity:
 type: custom:smart-heating-card
 entity: climate.your_smart_heating_entity
 ```
+
+Since 1.1.0 the card uses the redesign developed in [ha-smart-heating-card-beta](https://github.com/kdinya/ha-smart-heating-card-beta). Cards with `type: custom:smart-heating-card-beta` keep working without the beta repository; change the type to `custom:smart-heating-card` and remove the beta from HACS and the Lovelace resources.
 
 The card displays the current temperature, target temperature, humidity, weather values, connection scheme, boiler status, and control buttons. The `−` and `+` buttons request a 0.5 °C target-temperature change through the climate entity. The settings button opens the card popup; the visual editor is available from the Lovelace card editor.
 

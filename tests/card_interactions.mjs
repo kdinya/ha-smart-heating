@@ -12,6 +12,7 @@ const { window } = dom;
 for (const k of ['window', 'document', 'HTMLElement', 'customElements', 'CustomEvent', 'Event', 'localStorage', 'setInterval', 'clearInterval', 'MutationObserver', 'requestAnimationFrame', 'cancelAnimationFrame']) {
   global[k] = k === 'window' ? window : window[k];
 }
+globalThis.SH_SEND_DELAY_MS = 0; // these tests check the service call of each tap; tests/perf_debounce.mjs checks the delay
 (0, eval)(fs.readFileSync(process.argv[2], 'utf8'));
 
 const ENTITY = 'climate.smart_heating';
@@ -71,9 +72,29 @@ const expectNone = label => { const got = take(); if (got.length) throw new Erro
 let checked = 0;
 const ok = () => { checked += 1; };
 
+// ---- theme toggle: update theme tokens in place so CSS transitions can run ----
+{
+  const dialBefore = $('.dial');
+  const toggleBefore = $('[data-theme-toggle]');
+  if (!toggleBefore) throw new Error('theme toggle missing');
+  await click(toggleBefore);
+  if (!$('ha-card').classList.contains('sh-theme-light')) throw new Error('theme toggle did not apply light theme');
+  card.render();
+  if ($('.dial') !== dialBefore || $('[data-theme-toggle]') !== toggleBefore) throw new Error('theme toggle rebuilt the card DOM instead of transitioning in place');
+  if (toggleBefore.getAttribute('aria-label') !== 'Switch to dark theme') throw new Error('theme toggle aria label was not updated');
+  if (localStorage.getItem('smart-heating-theme') !== 'light') throw new Error('theme choice was not saved in browser storage');
+  await click(toggleBefore);
+  if (!$('ha-card').classList.contains('sh-theme-dark')) throw new Error('theme toggle did not return to dark theme');
+  if ($('.dial') !== dialBefore || $('[data-theme-toggle]') !== toggleBefore) throw new Error('theme return rebuilt the card DOM');
+  ok();
+}
+
 // ---- screen: -/+ ----
 await click('.adjust button[data-delta^="-"]'); expectCall('minus', 'climate', 'set_temperature', { entity_id: ENTITY, temperature: 21.5 }); ok();
-await click('.adjust button:not([data-delta^="-"])'); expectCall('plus', 'climate', 'set_temperature', { temperature: 22.5 }); ok();
+// 0.8.0: quick taps add up before Home Assistant reports back (−0.5 then +0.5 returns to 22).
+await click('.adjust button:not([data-delta^="-"])'); expectCall('plus', 'climate', 'set_temperature', { temperature: 22 }); ok();
+await click('.adjust button:not([data-delta^="-"])'); expectCall('plus twice', 'climate', 'set_temperature', { temperature: 22.5 }); ok();
+if ($('.target-int').textContent !== '22' || $('.target-dec').textContent !== '.5') throw new Error('pending target not shown on the dial');
 await update({ temperature: 24 });
 await click('.adjust button:not([data-delta^="-"])'); expectCall('plus after update', 'climate', 'set_temperature', { temperature: 24.5 }); ok();
 await update({ temperature: 35 });
@@ -114,6 +135,29 @@ await update({ contact_1_alert: null });
 // ---- program / ECO window ----
 await click('[data-program-btn]');
 if (!card._scheduleOpen) throw new Error('program window did not open');
+// ---- modal lock (0.11.0): everything below an open window is inert, scroll/drag is blocked, Esc closes ----
+{
+  const rootEl = card.shadowRoot;
+  const base = () => Array.from(rootEl.children).filter((el) => el.tagName !== 'STYLE' && !el.classList.contains('modal-backdrop'));
+  if (!base().length || !base().every((el) => el.hasAttribute('inert'))) throw new Error('content under the open window must be inert');
+  const back = rootEl.querySelector('.modal-backdrop');
+  if (back.getAttribute('aria-modal') !== 'true') throw new Error('window must be marked aria-modal');
+  const ev = (type, init) => { const e = new window.Event(type, { bubbles: true, cancelable: true, composed: true }); Object.assign(e, init); return e; };
+  const w1 = ev('wheel', { deltaX: 0, deltaY: 40 }); back.dispatchEvent(w1);
+  if (!w1.defaultPrevented) throw new Error('wheel outside the window content must not scroll the page behind');
+  const t0 = ev('touchstart', { touches: [{ clientX: 10, clientY: 200 }] }); back.dispatchEvent(t0);
+  const t1 = ev('touchmove', { touches: [{ clientX: 10, clientY: 120 }] }); back.dispatchEvent(t1);
+  if (!t1.defaultPrevented) throw new Error('touch drag on the backdrop must not drag the page behind');
+  const esc = ev('keydown', { key: 'Escape' }); back.dispatchEvent(esc);
+  await new Promise((r) => setTimeout(r, 30));
+  if (card._scheduleOpen) throw new Error('Esc must close the top window');
+  if (base().some((el) => el.hasAttribute('inert'))) throw new Error('content must become active again after the window closes');
+  const w2 = ev('wheel', { deltaX: 0, deltaY: 40 }); window.dispatchEvent(w2);
+  if (w2.defaultPrevented) throw new Error('page scrolling must work again after the window closes');
+  await click('[data-program-btn]');
+  if (!card._scheduleOpen) throw new Error('program window did not reopen');
+  ok();
+}
 await click('[data-eco-timer="60"]'); expectCall('eco timer', 'smart_heating', 'set_eco_timer', { entity_id: ENTITY, duration: 60 }); ok();
 await click('[data-eco-timer="0"]'); expectCall('eco timer off', 'smart_heating', 'set_eco_timer', { duration: 0 }); ok();
 await click($$('[data-target-temp-step]').find(b => Number(b.dataset.targetTempStep) > 0));
@@ -174,7 +218,8 @@ await click('[data-menu-section="hysteresis"]');
 await click('[data-hyst-step="on"][data-step="0.1"]'); expectCall('hyst on +', 'smart_heating', 'set_hysteresis', { hysteresis_on: 0.4, hysteresis_off: 0.2 }); ok();
 await update({ hysteresis_on: 0.6, hysteresis_off: 0.4 });
 await click('[data-hyst-step="off"][data-step="-0.1"]'); expectCall('hyst off - after update', 'smart_heating', 'set_hysteresis', { hysteresis_on: 0.6, hysteresis_off: 0.3 }); ok();
-await change('[data-hyst-slider="on"]', 1.2); expectCall('hyst slider', 'smart_heating', 'set_hysteresis', { hysteresis_on: 1.2, hysteresis_off: 0.4 }); ok();
+// the off value tapped a moment ago (0.3) is still pending, so the slider must not send the old 0.4 back
+await change('[data-hyst-slider="on"]', 1.2); expectCall('hyst slider keeps pending off', 'smart_heating', 'set_hysteresis', { hysteresis_on: 1.2, hysteresis_off: 0.3 }); ok();
 await click('[data-relay-timeout-btn][data-step="1"]'); expectCall('relay timeout +', 'smart_heating', 'set_relay_timeout', { timeout: 16 }); ok();
 await update({ relay_timeout: 30 });
 await click('[data-relay-timeout-btn][data-step="-1"]'); expectCall('relay timeout - after update', 'smart_heating', 'set_relay_timeout', { timeout: 29 }); ok();

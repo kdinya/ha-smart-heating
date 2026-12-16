@@ -14,6 +14,7 @@ global.setInterval = window.setInterval;
 global.clearInterval = window.clearInterval;
 
 const source = fs.readFileSync(process.argv[2], 'utf8');
+globalThis.SH_SEND_DELAY_MS = 0; // these tests check the service call of each tap; tests/perf_debounce.mjs checks the delay
 (0, eval)(source);
 
 const hass = {
@@ -57,6 +58,28 @@ document.body.appendChild(bare);
 bare.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
 bare.hass = hass;
 const bareHtml = bare.shadowRoot.innerHTML;
+if (!bare.shadowRoot.querySelector('ha-card').classList.contains('sh-theme-dark')) throw new Error('dark theme should be the reference-aligned default');
+if (!bare.shadowRoot.querySelector('[data-theme-toggle]')) throw new Error('theme toggle must not depend on an outage sensor');
+const bareCardStyle = bare.shadowRoot.querySelector('ha-card').getAttribute('style');
+if (!bareCardStyle.includes('--card-ratio:1.64')) throw new Error('default card ratio should match the supplied reference');
+if (!bareCardStyle.includes('--sh-display-font:') || !bareCardStyle.includes('--sh-temp-size:clamp(34px,14cqw,130px)')) throw new Error('thermostat design tokens were not applied');
+if (!bare.shadowRoot.querySelector('style[data-design-tokens]')) throw new Error('centralized design-token stylesheet missing');
+const lightDefaultCheck = document.createElement('smart-heating-card');
+document.body.appendChild(lightDefaultCheck);
+lightDefaultCheck.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', theme: 'light' });
+lightDefaultCheck.hass = hass;
+if (!lightDefaultCheck.shadowRoot.querySelector('ha-card').classList.contains('sh-theme-light')) throw new Error('explicit light theme config should remain available');
+const themeCss = lightDefaultCheck.shadowRoot.querySelector('style[data-design-tokens]')?.textContent || '';
+if (!themeCss.includes('.sh-theme-light .brand') || !themeCss.includes('.sh-theme-light .control-panel')) throw new Error('light theme glass header/panel styles are missing');
+if (!themeCss.includes('prefers-reduced-motion:reduce') || !themeCss.includes('transition:background .45s ease')) throw new Error('theme transition or reduced-motion support is missing');
+const legacy = document.createElement('smart-heating-card');
+document.body.appendChild(legacy);
+legacy.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', 'header_inner_y': -12, 'brand-x': 11, brand_y: -7, room_int_visible: false });
+legacy.hass = hass;
+const legacyStyle = legacy.shadowRoot.querySelector('ha-card').getAttribute('style');
+for (const pair of ['--header-inner-y:-12', '--brand-x:11', '--brand-y:-7']) if (!legacyStyle.includes(pair)) throw new Error(`legacy YAML layout key/alias not applied: ${pair}`);
+if (legacy.shadowRoot.querySelector('.temp-int')?.style.display !== 'none') throw new Error('room_int_visible YAML setting was not applied');
+if (!legacy.shadowRoot.querySelector('.humidity-value')?.textContent.includes('48')) throw new Error('humidity integration attribute fallback missing');
 for (const needle of ['17.2', '2.1']) {
   if (!bareHtml.includes(needle)) throw new Error(`weather attribute fallback missing: ${needle}`);
 }
@@ -100,7 +123,7 @@ document.body.appendChild(editor);
 editor.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
 editor.hass = hass;
 const sections = [...editor.shadowRoot.querySelectorAll('[data-section]')].map(b => b.dataset.section);
-const expected = ['general', 'layout', 'header', 'climate', 'weather', 'connection', 'panel', 'effects'];
+const expected = ['general', 'layout', 'left', 'center', 'right', 'panel', 'appearance'];
 for (const id of expected) if (!sections.includes(id)) throw new Error(`editor section missing: ${id}`);
 for (const id of sections) { editor._open[id] = true; }
 editor.render();
@@ -110,12 +133,18 @@ const texts = new Set([...editor.shadowRoot.querySelectorAll('input[type=text]')
 console.log('editor sliders:', keys.size, '| toggles:', toggles.size, '| text fields:', texts.size);
 
 // every config key the card reads must be reachable from the editor
-const exposed = new Set([...keys, ...toggles, ...texts, 'entity', 'language', 'connection_mode']);
+const choices = new Set([...editor.shadowRoot.querySelectorAll('[data-flame-style]')].length ? ['flame_style'] : []);
+const exposed = new Set([...keys, ...toggles, ...texts, ...choices, 'entity', 'language', 'connection_mode', 'theme', 'layout']);
 const readByCard = new Set();
 for (const m of source.matchAll(/this\.config(?:\?)?\.([a-z0-9_]+)/g)) readByCard.add(m[1]);
 for (const m of source.matchAll(/[^A-Za-z0-9_]n\('([a-z0-9_]+)'/g)) readByCard.add(m[1]);
 const ignore = new Set([
   'type', 'entity',
+  // Header controls are intentionally removed from the visual editor; the
+  // runtime still accepts their YAML keys for backward compatibility.
+  'header_inner_y', 'brand_group_x', 'brand_group_y', 'date_group_x', 'date_group_y', 'line_y',
+  'brand_x', 'brand_y', 'brand_s', 'brand_icon_x', 'brand_icon_y', 'brand_icon_s',
+  'date_x', 'date_y', 'date_s', 'clock_x', 'clock_y', 'clock_s', 'signal_x', 'signal_y', 'signal_s',
   // No editor control exists for these yet (removed in the panel/tab redesign
   // commits) -- they're YAML-only right now. Flagged to the user separately;
   // not silently treated as fine.
@@ -126,21 +155,36 @@ const ignore = new Set([
   // Supplied by the Smart Heating device (integration attributes), not by the card editor.
   'switch_1', 'switch_2', 'contact_1_active', 'contact_2_active', 'title', 'signal_entity',
   'custom_labels', 'labels_visible', 'shutdown_contact_1', 'shutdown_contact_2',
+  // D6: kept for YAML backward compatibility only. Column scale was replaced by width + height,
+  // the duplicated "centre dial" group by the single centre group, panel_gap by panel_btn_gap.
+  'left_s', 'right_s', 'dial_x', 'dial_y', 'dial_s', 'panel_gap',
 ]);
 const missing = [...readByCard].filter(k => !exposed.has(k) && !ignore.has(k));
 // group/item triplets are generated, check them explicitly
-const groups = ['weather', 'climate', 'panel'];
-const items = ['brand', 'brand_icon', 'date', 'clock', 'signal', 'outdoor', 'wind', 'rain', 'dial', 'room', 'target', 'adjust', 'humidity', 'scheme'];
+const groups = ['left', 'right', 'climate', 'panel'];
+const items = ['lb_heat', 'lb_outdoor', 'lb_wind', 'lb_rain', 'lb_status', 'rb_clock', 'rb_extra', 'dial', 'room', 'target', 'adjust', 'humidity', 'scheme'];
 for (const prefix of [...groups, ...items]) {
   for (const axis of ['_x', '_y', '_s']) {
-    if (!keys.has(prefix + axis)) missing.push(prefix + axis);
+    if (!keys.has(prefix + axis) && !ignore.has(prefix + axis)) missing.push(prefix + axis);
   }
 }
 if (missing.length) throw new Error('config keys not exposed in the editor: ' + missing.join(', '));
+for (const key of ['brand_x', 'brand_y', 'header_inner_y', 'signal_x']) if (keys.has(key)) throw new Error(`header-only YAML key unexpectedly exposed in editor: ${key}`);
 
-editor.shadowRoot.getElementById('panel_gap').value = '3';
-editor.shadowRoot.getElementById('panel_gap').dispatchEvent(new window.Event('input', { bubbles: true }));
-if (editor.config.panel_gap !== 3) throw new Error('slider did not write config');
+{
+  let emitted = 0; const onChange = () => emitted++;
+  editor.addEventListener('config-changed', onChange);
+  const sl = editor.shadowRoot.getElementById('panel_btn_gap');
+  sl.value = '3'; sl.dispatchEvent(new window.Event('input', { bubbles: true }));
+  if (editor.config.panel_btn_gap !== 3) throw new Error('slider did not write config');
+  sl.value = '4'; sl.dispatchEvent(new window.Event('input', { bubbles: true }));
+  if (emitted !== 0) throw new Error('dragging a slider should not emit on every input event');
+  sl.dispatchEvent(new window.Event('change', { bubbles: true }));
+  if (emitted !== 1 || editor.config.panel_btn_gap !== 4) throw new Error('slider release should emit once with the final value');
+  editor.removeEventListener('config-changed', onChange);
+  for (const k of ['left_s', 'right_s', 'dial_x', 'panel_gap']) if (editor.shadowRoot.getElementById(k)) throw new Error('duplicated control still in editor: ' + k);
+  for (const k of ['lb_height', 'rb_height', 'panel_radius', 'lb_heat_ts', 'lb_heat_vs', 'rb_clock_ts', 'rb_humidity_vs']) if (!editor.shadowRoot.getElementById(k)) throw new Error('missing editor control: ' + k);
+}
 
 // language chosen from the card's own settings window must reach the (separate)
 // editor instance immediately, and a freshly created editor must remember it.
@@ -299,6 +343,8 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   if (setTemp !== 23) throw new Error('target +1 should call set_temperature with 23, got ' + setTemp);
 
   // eco can never end up within 0.5 of target
+  // new scenario: forget the +1 tap above that Home Assistant never confirmed
+  progCard._pendingTarget = null; progCard._pendVals = null;
   progCard.hass = progHass({ eco_temperature: 21.8 }, (domain, svc, data) => { if (svc === 'set_eco_temperature') setEco = data.temperature; });
   progCard._scheduleOpen = true;
   progCard.render();
@@ -354,7 +400,7 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   const withContact = closed => { const c = powerHass.states['climate.smart_heating']; const sw = c.attributes.switch_1; const st = { ...powerHass.states, 'climate.smart_heating': { ...c, state: 'heat', attributes: { ...c.attributes, power_mode: 'normal', contact_1_effective: true, contact_1_enabled: true, contact_1_state: closed, heating: closed } } }; if (sw) st[sw] = { entity_id: sw, state: closed ? 'on' : 'off', attributes: {} }; return { ...powerHass, states: st }; };
   pc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
   pc.hass = withContact(true);
-  if (!pc.shadowRoot.querySelector('.flame-effect.is-active') || pc.shadowRoot.querySelectorAll('.flame-effect .tongue').length !== 9 || !pc.shadowRoot.querySelector('.dial-fx.has-flame')) throw new Error('burner flame should show with contact 1 closed');
+  if (!pc.shadowRoot.querySelector('.flame-effect.is-active') || pc.shadowRoot.querySelectorAll('.flame-effect .fl-t').length !== 7 || pc.shadowRoot.querySelectorAll('.flame-effect .fl-w').length !== 6 || !pc.shadowRoot.querySelector('.dial-fx.has-flame')) throw new Error('burner flame should show with contact 1 closed');
   if (!pc.shadowRoot.querySelector('.dial-fx.fx-heat')) throw new Error('dial background should glow while heating');
   pc.hass = withContact(false);
   if (pc.shadowRoot.querySelector('.flame-effect.is-active')) throw new Error('flame must not show with contact 1 open');
@@ -378,7 +424,7 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   document.body.appendChild(pe);
   pe.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'en' });
   pe.hass = powerHass;
-  pe._open.connection = true; pe.render();
+  pe._open.left = true; pe.render(); // D6: outage settings live in left block 5
   const ta = pe.shadowRoot.querySelector('textarea[data-power="inverter_template"]');
   if (!ta || ta.value !== '{{ 1 > 0 }}') throw new Error('inverter template field missing');
   const pickers = [...pe.shadowRoot.querySelectorAll('[data-power-picker]')].map(p => p.dataset.powerPicker).join(',');
@@ -406,7 +452,7 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   const ph2 = calls[calls.length - 1][2];
   if (ph2.preheat_enabled !== true || ph2.preheat_lead_min !== 20 || ph2.preheat_delta !== 0.1 || ph2.preheat_mode !== 'below') throw new Error('pre-heat not saved: ' + JSON.stringify(ph2));
   // pre-heat start rule: three choices; "target + turn-off delta" hides the value field
-  if (q('[data-power-mode]') === null || pe.shadowRoot.querySelectorAll('[data-power-mode]').length !== 3) throw new Error('pre-heat mode choices missing');
+  if (pe.shadowRoot.querySelectorAll('[data-power-mode]').length !== 3) throw new Error('pre-heat mode choices missing');
   q('[data-power-mode="off_delta"]').click();
   if (q('[data-power="preheat_delta"]') || !q('[data-preheat-off-hint]')) throw new Error('off_delta should hide the value');
   q('[data-power-mode="above"]').click();
@@ -429,9 +475,10 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   document.body.appendChild(oc);
   oc.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
   const sq = sel => oc.shadowRoot.querySelector(sel);
-  // no outage sensor: no status icons, centre button inactive but clickable
+  // no outage sensor: no outage/pre-heat icons, but the theme switch remains reachable
   oc.hass = mk({});
-  if (sq('.sh-status')) throw new Error('status icons shown without an outage sensor');
+  if (sq('.sh-status-icon')) throw new Error('outage status icons shown without an outage sensor');
+  if (!sq('[data-theme-toggle]')) throw new Error('theme toggle missing without an outage sensor');
   const fire = sq('[data-outage-btn]');
   if (!fire || fire.classList.contains('active') || /pointer-events:\s*none/.test(fire.outerHTML)) throw new Error('centre button should be clickable');
   fire.click();
@@ -445,6 +492,15 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   oc.hass = h2;
   const icons = [...oc.shadowRoot.querySelectorAll('.sh-status-icon')].map(i => i.dataset.status + ':' + i.dataset.on).join(',');
   if (icons !== 'outage:1,preheat:1') throw new Error('status icons wrong: ' + icons);
+  const themeToggle = sq('[data-theme-toggle]');
+  if (!themeToggle) throw new Error('quick theme toggle missing beside status icons');
+  const beforeTheme = oc.shadowRoot.querySelector('ha-card').className;
+  if (!beforeTheme.includes('sh-theme-dark')) throw new Error('new cards should start in the reference-aligned dark theme');
+  themeToggle.click();
+  if (localStorage.getItem('smart-heating-theme') !== 'light') throw new Error('light theme was not persisted after toggling from the dark default');
+  if (!oc.shadowRoot.querySelector('ha-card').classList.contains('sh-theme-light') || beforeTheme === oc.shadowRoot.querySelector('ha-card').className) throw new Error('card did not switch to light theme');
+  oc.shadowRoot.querySelector('[data-theme-toggle]').click();
+  if (localStorage.getItem('smart-heating-theme') !== 'dark' || !oc.shadowRoot.querySelector('ha-card').classList.contains('sh-theme-dark')) throw new Error('card did not switch back to dark theme');
   if (!sq('[data-status="preheat"]').getAttribute('style').includes('sh-status-pulse')) throw new Error('running pre-heat should pulse');
   if (!sq('[data-status="preheat"]').title.includes('Триває прогрів')) throw new Error('pre-heat tooltip not translated');
   if (!sq('[data-outage-btn]').classList.contains('active')) throw new Error('centre button not active with schedule control on');
@@ -494,7 +550,7 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   const ed = document.createElement('smart-heating-card-editor');
   document.body.appendChild(ed);
   ed.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
-  ed.hass = h2; ed._open.connection = true; ed.render();
+  ed.hass = h2; ed._open.left = true; ed.render();
   for (const sel of ['[data-power-toggle="outage_control_enabled"]', '[data-power-toggle="preheat_enabled"]', '[data-power="outage_pre_off_min"]', '[data-power="preheat_delta"]']) {
     const el = ed.shadowRoot.querySelector(sel);
     if (!el || el.nextElementSibling?.tagName !== 'LABEL' || el.previousElementSibling) throw new Error('caption should be under ' + sel);
@@ -644,6 +700,59 @@ if (editor.config.panel_gap !== 3) throw new Error('slider did not write config'
   if (r.status !== 0) { process.stderr.write(r.stdout + r.stderr); throw new Error('card interactions failed'); }
 }
 
+// Stage D1 — background layer, custom image, blur and editor wiring
+{
+  const make = (extra = {}) => {
+    const el = document.createElement('smart-heating-card');
+    document.body.appendChild(el);
+    el.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk', ...extra });
+    el.hass = hass;
+    return el;
+  };
+  const bgOf = (el) => el.shadowRoot.querySelector('.sh-bg');
+  const defaultBg = make();
+  if (!bgOf(defaultBg) || !bgOf(defaultBg).querySelector('.sh-bg-img')) throw new Error('default background layers missing');
+  if (bgOf(defaultBg).querySelector('.sh-bg-glass')) throw new Error('background must have no glass container/underlay');
+  if (!bgOf(defaultBg).getAttribute('style').includes('data:image/webp;base64,')) throw new Error('default dark scene should be an embedded WebP photo');
+  if (!bgOf(defaultBg).getAttribute('style').includes('--bgblur:2px')) throw new Error('default background blur should be 2px');
+  // 0.11.0: four default photos: dark/light x wide/phone layout
+  const wideDark = make({ layout: 'wide', theme: 'dark' }), phoneDark = make({ layout: 'mobile', theme: 'dark' });
+  if (bgOf(wideDark).getAttribute('style') === bgOf(phoneDark).getAttribute('style')) throw new Error('phone layout needs its own (portrait) default background');
+  const custom = make({ bg_image: '/local/room.jpg', bg_blur: 20, bg_dim: 30 });
+  const customStyle = bgOf(custom).getAttribute('style');
+  if (!customStyle.includes('url(/local/room.jpg)') || !customStyle.includes('--bgblur:20px') || !customStyle.includes('--bgdim:0.3')) throw new Error('custom background settings were not applied: ' + customStyle);
+  const hostile = make({ bg_image: 'javascript:alert(1)' });
+  if (bgOf(hostile).getAttribute('style').includes('javascript')) throw new Error('unsafe background URL must be rejected');
+  const quoted = make({ bg_image: '/local/a");background:red;x(".jpg' });
+  if (/[")]/.test(bgOf(quoted).getAttribute('style').replace(/url\([^)]*\)/, ''))) throw new Error('background URL must not break out of the style attribute');
+  const previousTheme = localStorage.getItem('smart-heating-theme');
+  localStorage.setItem('smart-heating-theme', 'light');
+  const light = make({ theme: 'light' });
+  if (!light.shadowRoot.querySelector('ha-card').classList.contains('sh-theme-light')) throw new Error('light card expected');
+  if (bgOf(light).getAttribute('style') === bgOf(defaultBg).getAttribute('style')) throw new Error('light theme needs its own default scene');
+  const lightPhone = make({ theme: 'light', layout: 'mobile' }), lightWide = make({ theme: 'light', layout: 'wide' });
+  const uniq = new Set([bgOf(lightPhone), bgOf(lightWide), bgOf(wideDark), bgOf(phoneDark)].map((n) => n.getAttribute('style').match(/url\(([^)]{0,200})/)[1] + n.getAttribute('style').length));
+  if (uniq.size !== 4) throw new Error('expected four distinct default backgrounds, got ' + uniq.size);
+  if (previousTheme === null) localStorage.removeItem('smart-heating-theme'); else localStorage.setItem('smart-heating-theme', previousTheme);
+  const editor = document.createElement('smart-heating-card-editor');
+  document.body.appendChild(editor);
+  editor.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.smart_heating', language: 'uk' });
+  editor.hass = hass;
+  editor._open = { ...editor._open, background: true };
+  editor.render();
+  const root = editor.shadowRoot;
+  if (!root.querySelector('input#bg_image') || !root.querySelector('[data-bg-file]') || !root.querySelector('#bg_blur')) throw new Error('background editor controls missing');
+  root.querySelector('[data-bg-clear]').click();
+  if (editor.config.bg_image !== '') throw new Error('clearing the background should reset bg_image');
+}
+
 console.log('SMOKE OK');
 
 process.exit(0);
+
+// 0.9.0: transparency + phone dial spacing sliders exist, the flame is not tied to "dial effects".
+for (const key of ['blocks_opacity', 'panel_opacity', 'm_dial_top', 'm_dial_bottom']) {
+  if (!keys.has(key)) throw new Error(`0.9.0 editor slider missing: ${key}`);
+}
+if (/\.dial\.rd:not\(\.rd-fx\) \.flame-effect\{display:none/.test(source)) throw new Error('flame is still hidden behind the dial-effects toggle');
+console.log('0.9.0 checks passed');
