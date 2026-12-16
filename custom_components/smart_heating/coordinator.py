@@ -88,6 +88,12 @@ DEFAULT_OUTAGE_RESUME_MIN = 15
 MAX_OUTAGE_MINUTES = 240
 DEFAULT_PREHEAT_LEAD_MIN = 20
 DEFAULT_PREHEAT_DELTA = 0.1
+# When the pre-heat check turns the boiler on (room temperature vs target):
+# "below"     - room <= target - preheat_delta (the original rule, default);
+# "off_delta" - room < target + hysteresis_off (anything short of the turn-off point);
+# "above"     - room <= target + preheat_delta; heats up to that point at least.
+PREHEAT_MODES = ("below", "off_delta", "above")
+DEFAULT_PREHEAT_MODE = "below"
 MIN_PREHEAT_DELTA = 0.1
 MAX_PREHEAT_DELTA = 5.0
 _TRUE_RESULTS = {"true", "on", "1", "yes"}
@@ -277,11 +283,12 @@ class SmartHeatingData:
         # Turning the boiler off/on by the outage schedule can be switched off.
         self.outage_control_enabled: bool = True
         # Pre-heat: at (outage - preheat_lead_min) turn the boiler on if the room
-        # is at least preheat_delta below the target; it runs until the turn-off
-        # hysteresis or the scheduled turn-off. Only with outage_control_enabled.
+        # is below the threshold chosen by preheat_mode (see PREHEAT_MODES); it runs
+        # until the turn-off point or the scheduled turn-off. Only with outage_control_enabled.
         self.preheat_enabled: bool = False
         self.preheat_lead_min: int = DEFAULT_PREHEAT_LEAD_MIN
         self.preheat_delta: float = DEFAULT_PREHEAT_DELTA
+        self.preheat_mode: str = DEFAULT_PREHEAT_MODE
         self._preheat_pending: bool = False
         # Heating started by the pre-heat (ends with the window, not later).
         self._preheat_heating: bool = False
@@ -548,6 +555,7 @@ class SmartHeatingData:
             "preheat_enabled": self.preheat_enabled,
             "preheat_lead_min": self.preheat_lead_min,
             "preheat_delta": self.preheat_delta,
+            "preheat_mode": self.preheat_mode,
             "power_mode": self.power_mode,
             "power_allow_1": self._power_allow_1,
             "power_allow_2": self._power_allow_2,
@@ -803,7 +811,7 @@ class SmartHeatingData:
             if self._preheat_pending and self.power_mode == POWER_PREHEAT:
                 # One check when the pre-heat window opens: warm up before the outage.
                 self._preheat_pending = False
-                if not self.heating and round(target - self.room_temperature, 2) >= self.preheat_delta:
+                if not self.heating and self._preheat_wanted(target):
                     _LOGGER.info(
                         "%s: pre-heat before the outage (room %.2f, target %.2f)",
                         self.name, self.room_temperature, target,
@@ -817,11 +825,11 @@ class SmartHeatingData:
                 is_phys_on
                 and not self.heating
                 and not (self.power_hold and not self._power_allow_1)
-                and self.room_temperature < target + self.hysteresis_off
+                and self.room_temperature < target + self._turn_off_delta()
             ):
                 self.heating = True
 
-            if self.heating and self.room_temperature >= target + self.hysteresis_off:
+            if self.heating and self.room_temperature >= target + self._turn_off_delta():
                 self.heating = False
             elif not self.heating and self.room_temperature <= target - self.hysteresis_on:
                 self.heating = True
@@ -954,7 +962,24 @@ class SmartHeatingData:
         planned = stored.get("planned_outage")
         self._planned_outage = dt_util.parse_datetime(planned) if isinstance(planned, str) else None
 
+    def _preheat_wanted(self, target: float) -> bool:
+        """Pre-heat check: is the room below the threshold of the chosen mode?"""
+        room = self.room_temperature
+        if self.preheat_mode == "off_delta":
+            return round(target + self.hysteresis_off - room, 2) > 0
+        if self.preheat_mode == "above":
+            return round(target + self.preheat_delta - room, 2) >= 0
+        return round(target - room, 2) >= self.preheat_delta
+
+    def _turn_off_delta(self) -> float:
+        """Turn-off point above the target; a pre-heat "above" heats at least to its value."""
+        if self._preheat_heating and self.preheat_mode == "above":
+            return max(self.hysteresis_off, self.preheat_delta)
+        return self.hysteresis_off
+
     def _set_preheat_numbers(self, source: dict) -> None:
+        if source.get("preheat_mode") in PREHEAT_MODES:
+            self.preheat_mode = source["preheat_mode"]
         if source.get("preheat_lead_min") not in (None, ""):
             try:
                 self.preheat_lead_min = int(clamp(float(source["preheat_lead_min"]), 1, MAX_OUTAGE_MINUTES))
@@ -1185,6 +1210,7 @@ class SmartHeatingData:
             "preheat_enabled": self.preheat_enabled,
             "preheat_lead_min": self.preheat_lead_min,
             "preheat_delta": self.preheat_delta,
+            "preheat_mode": self.preheat_mode,
             "power_preheat_at": (
                 _iso(self._planned_outage - timedelta(minutes=self.preheat_lead_min))
                 if self._planned_outage and self.preheat_active else None

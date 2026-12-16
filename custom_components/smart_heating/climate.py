@@ -77,6 +77,7 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
             "preheat_enabled",
             "preheat_lead_min",
             "preheat_delta",
+            "preheat_mode",
             "power_preheat_at",
             "hysteresis_on",
             "hysteresis_off",

@@ -250,9 +250,18 @@ set_power_outage:
           min: 1
           max: 240
           unit_of_measurement: min
+    preheat_mode:
+      name: Pre-heat start rule
+      description: "When the pre-heat check turns the boiler on: below = room at or below target − delta; off_delta = room below target + turn-off hysteresis; above = room at or below target + delta (then heats at least up to target + delta)."
+      selector:
+        select:
+          options:
+            - below
+            - off_delta
+            - above
     preheat_delta:
       name: Pre-heat delta
-      description: Pre-heat starts if the room is at least this much below the target.
+      description: Your value for the "below" and "above" rules (not used by "off_delta").
       example: 0.1
       selector:
         number:
