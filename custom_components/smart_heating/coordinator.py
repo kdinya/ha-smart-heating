@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -170,6 +171,43 @@ def _service_domain(entity_id: str) -> str:
     """Domain whose turn_on/turn_off services drive the entity (switch, input_boolean, light...)."""
     return entity_id.split(".", 1)[0] if "." in entity_id else "homeassistant"
 
+
+_CARD_KEY = re.compile(r"^[a-z0-9_]{1,32}$")
+_CARD_TIME = re.compile(r"^\d{2}:\d{2}$")
+
+
+def sanitize_card_settings(raw: Any) -> dict[str, Any]:
+    """Keep only well-formed card preferences (small, JSON-safe, known shapes)."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    theme = raw.get("theme")
+    if theme in ("light", "dark"):
+        out["theme"] = theme
+    language = raw.get("language")
+    if isinstance(language, str) and _CARD_KEY.match(language) and len(language) <= 8:
+        out["language"] = language
+    sched = raw.get("theme_schedule")
+    if isinstance(sched, dict):
+        clean: dict[str, Any] = {"enabled": sched.get("enabled") is True}
+        for key in ("light", "dark"):
+            if isinstance(sched.get(key), str) and _CARD_TIME.match(sched[key]):
+                clean[key] = sched[key]
+        out["theme_schedule"] = clean
+    labels = raw.get("labels")
+    if isinstance(labels, dict):
+        out["labels"] = {
+            k: v[:120] for k, v in list(labels.items())[:40]
+            if isinstance(k, str) and _CARD_KEY.match(k) and isinstance(v, str)
+        }
+    visible = raw.get("labels_visible")
+    if isinstance(visible, dict):
+        out["labels_visible"] = {
+            k: v for k, v in list(visible.items())[:40]
+            if isinstance(k, str) and _CARD_KEY.match(k) and isinstance(v, bool)
+        }
+    return out
+
 class SmartHeatingData:
     """State container shared by all entities of one heating device."""
 
@@ -243,6 +281,9 @@ class SmartHeatingData:
             }
         }
         self.eco_timer_until: float | None = None
+        # 1.1.0: card preferences (theme, theme schedule, language, labels) kept in HA,
+        # so they survive a browser cache clean and are the same on every device.
+        self.card_settings: dict[str, Any] = {}
         self._switch_1_requested_state: str | None = None
         self._switch_1_requested_time: float = 0.0
         self._switch_2_requested_state: str | None = None
@@ -350,7 +391,10 @@ class SmartHeatingData:
         if self._store:
             try:
                 stored = await self._store.async_load()
+                if not stored:
+                    stored = await self._async_load_backup()
                 if stored and isinstance(stored, dict):
+                    self.card_settings = sanitize_card_settings(stored.get("card_settings"))
                     if "active_program" in stored:
                         self.active_program = stored.get("active_program")
                     if "programs" in stored and isinstance(stored.get("programs"), dict):
@@ -532,6 +576,7 @@ class SmartHeatingData:
         return {
             "active_program": self.active_program,
             "programs": self.programs,
+            "card_settings": self.card_settings,
             "contact_1_enabled": self.contact_1_enabled,
             "contact_2_enabled": self.contact_2_enabled,
             "target_temperature": self.target_temperature,
@@ -1355,6 +1400,60 @@ class SmartHeatingData:
         self._async_save_store()
         self._notify_listeners()
 
+    def set_card_settings(self, settings: Any, replace: bool = False) -> None:
+        """Merge (or replace) the card preferences shared by every browser."""
+        patch = sanitize_card_settings(settings)
+        merged = patch if replace else sanitize_card_settings({**self.card_settings, **patch})
+        if merged == self.card_settings:
+            return
+        self.card_settings = merged
+        self._async_save_store()
+        self._notify_listeners()
+
+    def _backup_store(self) -> Store | None:
+        """Store that keeps the settings of a removed entry for a re-added one."""
+        unique_id = getattr(self.entry, "unique_id", None)
+        if not self.hass or not unique_id:
+            return None
+        return Store(self.hass, 1, f"smart_heating_backup_{unique_id}")
+
+    async def _async_load_backup(self) -> dict | None:
+        """Settings saved when an entry with the same name was removed."""
+        backup = self._backup_store()
+        if backup is None:
+            return None
+        try:
+            data = await backup.async_load()
+        except Exception as err:
+            _LOGGER.warning("Could not read Smart Heating backup: %s", err)
+            return None
+        if not isinstance(data, dict):
+            return None
+        _LOGGER.info("%s: settings restored from the backup of a removed entry", self.name)
+        try:
+            await backup.async_remove()
+        except Exception:
+            pass
+        return data
+
+    async def async_backup_for_reinstall(self) -> None:
+        """Keep the settings when the entry is removed, for a later re-add."""
+        backup = self._backup_store()
+        if backup is None:
+            return
+        data = None
+        if self._store:
+            try:
+                data = await self._store.async_load()
+            except Exception:
+                data = None
+        if not isinstance(data, dict):
+            data = self._store_data()
+        try:
+            await backup.async_save(data)
+        except Exception as err:
+            _LOGGER.warning("Could not back up Smart Heating settings: %s", err)
+
     def set_program(self, program_id: Any = ..., programs: dict[str, Any] | None = None) -> None:
         """Activate a schedule program or deactivate (None / 'none'), or update programs list."""
         if programs is not None:
@@ -1506,6 +1605,7 @@ class SmartHeatingData:
             "effective_target_temperature": self.effective_target_temperature,
             "active_program": self.active_program,
             "programs": self.programs,
+            "card_settings": self.card_settings,
             "eco_timer_until": self.eco_timer_until,
             "relay_timeout": self.relay_timeout,
             "temp_step": self.temp_step,

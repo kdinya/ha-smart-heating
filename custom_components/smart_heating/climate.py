@@ -52,6 +52,7 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
     _unrecorded_attributes = frozenset(
         {
             "programs",
+            "card_settings",
             "eco_temperature",
             "eco_timer_until",
             "relay_timeout",
