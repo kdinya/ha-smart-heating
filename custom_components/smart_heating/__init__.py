@@ -21,7 +21,7 @@ PLATFORMS = ["climate", "number", "switch"]
 CARD_PATH = Path(__file__).parent / "www"
 CANONICAL_CARD_URL = "/hacsfiles/ha-smart-heating/smart-heating-card.js"
 CARD_VERSION = "1.1.0"
-CARD_BUILD = "redesign-v110-1"
+CARD_BUILD = "redesign-v110-2"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -206,6 +206,14 @@ def _register_domain_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(DOMAIN, "set_power_outage", async_handle_set_power_outage)
 
+    async def async_handle_set_card_settings(call: Any) -> None:
+        settings = call.data.get("settings") or {}
+        replace = bool(call.data.get("replace", False))
+        for data in _get_target_datas(hass, call):
+            data.set_card_settings(settings, replace)
+
+    hass.services.async_register(DOMAIN, "set_card_settings", async_handle_set_card_settings)
+
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Set up Smart Heating and install its Lovelace card automatically."""
@@ -305,8 +313,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unloaded
 
 
+async def _async_backup_removed_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Keep the removed entry's settings so re-adding it with the same name restores them."""
+    data = SmartHeatingData(hass, entry)
+    await data.async_backup_for_reinstall()
+
+
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Remove the shared Lovelace card resource after the last entry."""
+    try:
+        await _async_backup_removed_entry(hass, entry)
+    except Exception as err:
+        _LOGGER.warning("Could not back up Smart Heating settings: %s", err)
     remaining = [
         item for item in hass.config_entries.async_entries(DOMAIN)
         if item.entry_id != entry.entry_id

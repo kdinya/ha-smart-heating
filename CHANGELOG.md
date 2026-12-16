@@ -2,13 +2,16 @@
 
 ## 1.1.0 — 2026-12-16
 
-The new card design from the beta (`ha-smart-heating-card-beta` 0.11.1) is now the card of the integration. No storage migration in Home Assistant; card settings in the dashboard keep working.
+The new card design from the beta (`ha-smart-heating-card-beta` 0.11.1) is now the card of the integration. The Home Assistant storage keeps its format (one new key, older versions ignore it); card settings in the dashboard keep working.
 
 - Card: new look — photo backgrounds per theme (dark / light) and layout (wide / phone), glass blocks and panel with a soft gradient, a reworked central dial and bottom panel, theme switching (with a schedule), layouts for 16:9, 4:3, portrait tablets and phones, sentence-case block titles, keyboard focus ring, all pop-up windows modal.
 - Card: a reduced block-based visual editor (left/right blocks, panel, dial, opacity of blocks and panel, background blur/dim, custom background image).
 - Card: −/+ and settings sliders show the new value at once and send it to Home Assistant once, after a short pause (`send_delay`, 0–5000 ms, default 800; 0 = at once); a pending value is sent when the tab is hidden or the card is removed. Only the parts of the card that changed are redrawn; no long colour transitions when the theme changes; the animated flame no longer uses blur.
 - Card: the pre-heat start rule (Target − value / Target + turn-off delta / Target + value) is in the editor and in the outage window, as in 1.0.9.
 - Migration: browser settings saved by the beta card (language, theme, temperature step, programs, Eco timer, ...) are taken over once. Dashboards with `type: custom:smart-heating-card-beta` keep working (the integration registers that name too); you can change the type to `custom:smart-heating-card` and remove the beta from HACS and from the Lovelace resources.
+- Settings are kept in Home Assistant: the card theme, the theme schedule, the language and the custom labels (with their visibility) are saved by the integration (new service `smart_heating.set_card_settings`, attribute `card_settings`, not written to the recorder). They no longer reset after a browser cache clean and are the same on every device and browser; a change on one device shows on the others. The browser copy is only a mirror: on the first start the settings this browser saved before are moved to Home Assistant once, if Home Assistant has none yet. With an older integration the card keeps using the browser storage.
+- The +/− target step follows the value saved in Home Assistant; an old value left in one browser no longer overrides it.
+- Remove and re-add: when the integration entry is deleted, its settings (programs, hysteresis, Eco, limits, outage rules, card settings) are kept as a backup and restored when an entry with the same name is added again. A HACS redownload or update never touches them.
 - Tests: the card tests of the beta (`card_smoke`, `card_interactions`, `controls_regression`, `perf_debounce`) run in CI; the repository contract follows the new editor. New Home Assistant test `tests/ha_integration/ha_preheat_mode.py`: the pre-heat rule is saved, survives a restart and each rule turns the boiler on at the right temperature.
 
 ## 1.0.9 — 2026-12-14

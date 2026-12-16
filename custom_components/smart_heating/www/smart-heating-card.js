@@ -300,6 +300,82 @@ const SH_GET_STORE_JSON = (key) => {
 const SH_SET_STORE_JSON = (key, val) => {
   try { SH_WRITE_STORE(key, JSON.stringify(val)); } catch (e) {}
 };
+/* 1.1.0: card preferences (theme, theme schedule, language, labels) are kept in Home Assistant:
+   attribute card_settings of the climate entity, written by smart_heating.set_card_settings.
+   They survive a browser cache clean and are the same on every device. localStorage stays only as
+   a mirror and as the source of a one-time migration; it is used alone with an older integration. */
+const SH_SHARED_KEYS = ['theme', 'theme_schedule', 'language', 'labels', 'labels_visible'];
+const SH_PENDING = {};
+const SH_OUTBOX = {};
+const SH_SAME = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const SH_SHARED_RAW = (hass, entity) => {
+  const cs = entity ? hass?.states?.[entity]?.attributes?.card_settings : undefined;
+  return cs && typeof cs === 'object' && !Array.isArray(cs) ? cs : null;
+};
+/* Saved settings with this browser's not yet confirmed changes on top (shown at once, no flicker). */
+const SH_SHARED = (hass, entity) => {
+  const base = SH_SHARED_RAW(hass, entity);
+  if (!base) return null;
+  const pend = SH_PENDING[entity];
+  if (!pend) return base;
+  if (Date.now() - pend.at > 15000 || Object.keys(pend.patch).every(k => SH_SAME(pend.patch[k], base[k]))) {
+    delete SH_PENDING[entity];
+    return base;
+  }
+  return { ...base, ...pend.patch };
+};
+const SH_SHARED_GET = (hass, entity, key) => {
+  const shared = SH_SHARED(hass, entity);
+  return shared && shared[key] !== undefined ? shared[key] : undefined;
+};
+/* Returns false when the integration is older and has no shared settings yet. */
+const SH_SAVE_SHARED = (hass, entity, patch) => {
+  if (!hass?.callService || !SH_SHARED_RAW(hass, entity)) return false;
+  const pend = SH_PENDING[entity] || (SH_PENDING[entity] = { patch: {}, at: 0 });
+  Object.assign(pend.patch, patch);
+  pend.at = Date.now();
+  const box = SH_OUTBOX[entity] || (SH_OUTBOX[entity] = { patch: {}, timer: null });
+  Object.assign(box.patch, patch);
+  if (box.timer) clearTimeout(box.timer);
+  box.timer = setTimeout(() => {
+    const settings = box.patch;
+    box.patch = {};
+    box.timer = null;
+    try {
+      const r = hass.callService('smart_heating', 'set_card_settings', { entity_id: entity, settings });
+      if (r && typeof r.catch === 'function') r.catch(err => console.warn('Smart Heating: card settings were not saved', err));
+    } catch (err) { console.warn('Smart Heating: card settings were not saved', err); }
+  }, 400);
+  return true;
+};
+/* Settings this browser saved before 1.1.0 move to Home Assistant once, if HA has none yet. */
+const SH_LOCAL_PREFS = () => {
+  const out = {};
+  const theme = SH_READ_STORE(SH_THEME_KEY);
+  if (theme === 'light' || theme === 'dark') out.theme = theme;
+  const lang = SH_READ_STORE(SH_LANG_KEY);
+  if (lang) out.language = lang;
+  const sched = SH_GET_STORE_JSON(SH_THEME_SCHED_KEY);
+  if (sched && Object.keys(sched).length) out.theme_schedule = sched;
+  const labels = SH_GET_STORE_JSON('smart_heating_labels');
+  if (labels && Object.keys(labels).length) out.labels = labels;
+  const vis = SH_GET_STORE_JSON('smart_heating_labels_visible');
+  if (vis && Object.keys(vis).length) out.labels_visible = vis;
+  return out;
+};
+const SH_MIGRATED = new Set();
+const SH_MIGRATE_SHARED = (hass, entity, config) => {
+  if (!entity || SH_MIGRATED.has(entity)) return;
+  const raw = SH_SHARED_RAW(hass, entity);
+  if (!raw) return;
+  SH_MIGRATED.add(entity);
+  if (SH_SHARED_KEYS.some(k => raw[k] !== undefined)) return;
+  const prefs = SH_LOCAL_PREFS();
+  if (!prefs.labels && config?.custom_labels && typeof config.custom_labels === 'object') prefs.labels = config.custom_labels;
+  if (!prefs.labels_visible && config?.labels_visible && typeof config.labels_visible === 'object') prefs.labels_visible = config.labels_visible;
+  if (!prefs.language && config?.language) prefs.language = config.language;
+  if (Object.keys(prefs).length) SH_SAVE_SHARED(hass, entity, prefs);
+};
 class SmartHeatingCard extends HTMLElement {
   static getConfigElement(){return document.createElement('smart-heating-card-editor');}
   static getStubConfig(hass){const entity=Object.keys(hass?.states||{}).find(id=>id.startsWith('climate.'))||'';return {type:'custom:smart-heating-card',entity,theme:'dark'};}
@@ -443,22 +519,25 @@ class SmartHeatingCard extends HTMLElement {
   _shownFields(id){if(id===this.config?.weather)return ['temperature','wind_speed','wind_speed_unit','precipitation'];if(id===this.config?.wind)return ['unit_of_measurement'];if(id===this.config?.signal_entity||id===this._signalAuto?.id)return ['unit_of_measurement'];return [];}
   _shouldRender(previous,next){if(!previous||!next||!this.config)return true;const climate=this.config.entity;return this._watchedEntities().some(id=>{const a=previous.states?.[id],b=next.states?.[id];if(a===b)return false;if(id===climate||!a||!b)return true;if(a.state!==b.state)return true;return this._shownFields(id).some(k=>a.attributes?.[k]!==b.attributes?.[k]);});}
   /* 0.8.0: theme schedule (settings → Theme). Stored per browser like the manual theme switch. */
-  _themeSched(){const v=SH_GET_STORE_JSON(SH_THEME_SCHED_KEY);const ok=t=>/^\d{2}:\d{2}$/.test(String(t||''));return {enabled:v.enabled===true,light:ok(v.light)?v.light:'07:00',dark:ok(v.dark)?v.dark:'20:00'};}
-  _saveThemeSched(patch){const next={...this._themeSched(),...patch};SH_SET_STORE_JSON(SH_THEME_SCHED_KEY,next);return next;}
+  _themeSched(){const shared=SH_SHARED_GET(this._hass,this.config?.entity,'theme_schedule');const v=shared&&typeof shared==='object'?shared:SH_GET_STORE_JSON(SH_THEME_SCHED_KEY);const ok=t=>/^\d{2}:\d{2}$/.test(String(t||''));return {enabled:v.enabled===true,light:ok(v.light)?v.light:'07:00',dark:ok(v.dark)?v.dark:'20:00'};}
+  _saveThemeSched(patch){const next={...this._themeSched(),...patch};SH_SET_STORE_JSON(SH_THEME_SCHED_KEY,next);SH_SAVE_SHARED(this._hass,this.config?.entity,{theme_schedule:next});return next;}
   _scheduledTheme(sched,now=new Date()){const mm=t=>{const [h,m]=String(t).split(':').map(Number);return h*60+m;};const L=mm(sched.light),D=mm(sched.dark),m=now.getHours()*60+now.getMinutes();if(L===D)return null;return (L<D?(m>=L&&m<D):(m>=L||m<D))?'light':'dark';}
-  _currentTheme(){const saved=SH_READ_STORE(SH_THEME_KEY);return saved==='dark'||saved==='light'?saved:(this.config?.theme==='light'?'light':'dark');}
-  _setTheme(next,notify){SH_WRITE_STORE(SH_THEME_KEY,next);this.config={...this.config,theme:next};this._applyThemeToCard(next);if(notify)this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:this.config},bubbles:true,composed:true}));}
+  _currentTheme(){const shared=SH_SHARED_GET(this._hass,this.config?.entity,'theme');const saved=shared||SH_READ_STORE(SH_THEME_KEY);return saved==='dark'||saved==='light'?saved:(this.config?.theme==='light'?'light':'dark');}
+  _setTheme(next,notify){SH_WRITE_STORE(SH_THEME_KEY,next);if(SH_SHARED_GET(this._hass,this.config?.entity,'theme')!==next)SH_SAVE_SHARED(this._hass,this.config?.entity,{theme:next});this.config={...this.config,theme:next};this._applyThemeToCard(next);if(notify)this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:this.config},bubbles:true,composed:true}));}
   /* A manual switch is kept until the schedule reaches its next change time. */
   _applyThemeSchedule(force){const sched=this._themeSched();if(!sched.enabled){this._schedPeriod=null;return;}const want=this._scheduledTheme(sched);if(!want)return;if(!force&&want===this._schedPeriod)return;this._schedPeriod=want;if(this._currentTheme()!==want)this._setTheme(want,false);}
   _tickClock(){this._applyThemeSchedule(false);if(!this.shadowRoot||(typeof document!=='undefined'&&document.hidden))return;const lang=this._language(),locale=SH_DICT[lang]?.locale||'uk-UA',now=new Date();const date=this.shadowRoot.querySelector('.clock .date'),time=this.shadowRoot.querySelector('.clock-time');if(date)date.textContent=now.toLocaleDateString(locale,{weekday:'short',day:'2-digit',month:'long',year:'numeric'}).toUpperCase();if(time)time.textContent=now.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'});this._dirtyParts();const rt=this.shadowRoot.querySelector('.rb-time'),rd=this.shadowRoot.querySelector('.rb-date');if(rt)rt.textContent=this._rbTime(locale,now);if(rd)rd.textContent=this._rbDate(locale,now);}
-  _language(){const saved=SH_READ_STORE(SH_LANG_KEY);if(saved)return saved;
+  _language(){const saved=SH_SHARED_GET(this._hass,this.config?.entity,'language')||SH_READ_STORE(SH_LANG_KEY);if(saved)return saved;
     if(this.config?.language)return this.config.language;
     const hl=this._hass?.locale?.language||this._hass?.language;
     if(hl)return hl.toLowerCase().startsWith('uk')?'uk':'en';
     return 'en';}
   /* User-chosen step for the dial's +/- buttons; falls back to the climate
      entity's own target_temp_step, then to the historical 0.5 default. */
-  _tempStep(){const v=Number(SH_READ_STORE(SH_TEMP_STEP_KEY));return Number.isFinite(v)&&v>0?Math.min(2,Math.max(.1,v)):null;}
+  _tempStep(){const ha=Number(this.state(this.config?.entity)?.attributes?.temp_step);if(Number.isFinite(ha)&&ha>0)return Math.min(2,Math.max(.1,ha));const v=Number(SH_READ_STORE(SH_TEMP_STEP_KEY));return Number.isFinite(v)&&v>0?Math.min(2,Math.max(.1,v)):null;}
+  /* Labels: Home Assistant first, then the dashboard config, then this browser (older integration). */
+  _labelsStore(kind){const shared=SH_SHARED_GET(this._hass,this.config?.entity,kind);if(shared&&typeof shared==='object')return {...shared};const cfg=kind==='labels'?this.config?.custom_labels:this.config?.labels_visible;if(cfg&&typeof cfg==='object')return {...cfg};return SH_GET_STORE_JSON(kind==='labels'?'smart_heating_labels':'smart_heating_labels_visible');}
+  _saveLabels(kind,value){SH_SET_STORE_JSON(kind==='labels'?'smart_heating_labels':'smart_heating_labels_visible',value);SH_SAVE_SHARED(this._hass,this.config?.entity,{[kind]:value});}
   state(id){return id&&this._hass?.states[id];}
   _contact1EntityId(){const a=this.state(this.config?.entity)?.attributes||{};return a.switch_1||this.config?.switch_1||'';}
   attr(name,fallback='—'){const id=this.config?.[name],s=this.state(id);return s&&!SH_UNAVAILABLE.includes(s.state)?s.state:fallback;}
@@ -839,8 +918,8 @@ class SmartHeatingCard extends HTMLElement {
     const _prevModal=this.shadowRoot.querySelector('.modal');
     if(_prevTabs)this._savedTabsScroll=_prevTabs.scrollTop;
     if(_prevModal)this._savedModalScroll=_prevModal.scrollTop;
-    const storedTheme=SH_READ_STORE(SH_THEME_KEY);
-    const resolvedTheme=storedTheme==='dark'||storedTheme==='light'?storedTheme:(this.config?.theme==='light'?'light':'dark');
+    SH_MIGRATE_SHARED(this._hass,this.config?.entity,this.config);
+    const resolvedTheme=this._currentTheme();
     const themeClass=resolvedTheme==='dark'?'sh-theme-dark':'sh-theme-light';
     const designTokenVars=this._themeTokenVars(resolvedTheme);
     const c=this.state(this.config.entity),a=c?.attributes||{};
@@ -856,8 +935,8 @@ class SmartHeatingCard extends HTMLElement {
     const tab=this._menuTab||'';
     const lang=this._language(),locale=SH_DICT[lang]?.locale||'uk-UA';
     const tr=(key)=>SH_DICT[lang]?.[key]??SH_DICT.uk[key];
-    const customLabels=this.config?.custom_labels||SH_GET_STORE_JSON('smart_heating_labels');
-    const labelsVisible=this.config?.labels_visible||SH_GET_STORE_JSON('smart_heating_labels_visible');
+    const customLabels=this._labelsStore('labels');
+    const labelsVisible=this._labelsStore('labels_visible');
     const getLabel=(key,defaultText)=>{
       const custom=customLabels[key];
       return (custom!==undefined&&custom!==null&&String(custom).trim()!=='')?String(custom).trim():defaultText;
@@ -1913,6 +1992,7 @@ ${(()=>{const ts=this._themeSched();return `<div class="menu-section ${tab==='th
     root.querySelectorAll('[data-popup-lang]').forEach(b=>b.addEventListener('click',()=>{
       const chosen=b.dataset.popupLang;
       SH_WRITE_STORE(SH_LANG_KEY,chosen);
+      SH_SAVE_SHARED(this._hass,this.config?.entity,{language:chosen});
       this.config={...this.config,language:chosen};
       this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:this.config},bubbles:true,composed:true}));
       window.dispatchEvent(new CustomEvent('sh-language-changed',{detail:{language:chosen}}));
@@ -1954,9 +2034,9 @@ ${(()=>{const ts=this._themeSched();return `<div class="menu-section ${tab==='th
     root.querySelectorAll('[data-label-input]').forEach(inp=>{
       inp.addEventListener('input',e=>{
         const key=inp.dataset.labelInput;
-        const cur=SH_GET_STORE_JSON('smart_heating_labels');
+        const cur=this._labelsStore('labels');
         cur[key]=e.target.value;
-        SH_SET_STORE_JSON('smart_heating_labels',cur);
+        this._saveLabels('labels',cur);
       });
       inp.addEventListener('blur',()=>this.render());
     });
@@ -1975,17 +2055,17 @@ ${(()=>{const ts=this._themeSched();return `<div class="menu-section ${tab==='th
     root.querySelectorAll('[data-label-toggle]').forEach(btn=>btn.addEventListener('click',e=>{
       e.stopPropagation();
       const key=btn.dataset.labelToggle;
-      const cur=SH_GET_STORE_JSON('smart_heating_labels_visible');
+      const cur=this._labelsStore('labels_visible');
       const nowVis=!(cur[key]!==false);
       cur[key]=nowVis;
-      SH_SET_STORE_JSON('smart_heating_labels_visible',cur);
+      this._saveLabels('labels_visible',cur);
       if(nowVis){btn.classList.add('on');btn.title=this._t('label_hide');}
       else{btn.classList.remove('on');btn.title=this._t('label_show');}
       updateLabelVis(key,nowVis);
     }));
     root.querySelector('[data-reset-labels]')?.addEventListener('click',()=>{
-      SH_SET_STORE_JSON('smart_heating_labels',{});
-      SH_SET_STORE_JSON('smart_heating_labels_visible',{});
+      this._saveLabels('labels',{});
+      this._saveLabels('labels_visible',{});
       this.render();
     });
     const tabsContainer=root.querySelector('.tabs');
@@ -2449,7 +2529,7 @@ class SmartHeatingCardEditor extends HTMLElement {
   set hass(hass){const prev=this._hass;this._hass=hass;if(this._dragging)return;const ent=this.config?.entity;if(!prev||!ent||prev.states?.[ent]!==hass?.states?.[ent])this.render()}
   _restoreOpen(){const fallback={general:true,background:false,layout:false,left:false,center:false,right:false,panel:false,appearance:false};try{return {...fallback,...JSON.parse(SH_READ_STORE(SH_OPEN_KEY)||'{}')}}catch(error){return fallback}}
   _emit(quiet){this._quietJson=quiet?JSON.stringify(this.config):null;this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:{...this.config}},bubbles:true,composed:true}))}
-  _set(k,v,quiet=false){if(this._emitTimer){clearTimeout(this._emitTimer);this._emitTimer=null;}const value=typeof v==='number'?(Number.isFinite(v)?v:(this.config[k]??0)):v;this.config={...this.config,[k]:value};if(k==='theme'&&(value==='light'||value==='dark'))SH_WRITE_STORE(SH_THEME_KEY,value);this._emit(quiet)}
+  _set(k,v,quiet=false){if(this._emitTimer){clearTimeout(this._emitTimer);this._emitTimer=null;}const value=typeof v==='number'?(Number.isFinite(v)?v:(this.config[k]??0)):v;this.config={...this.config,[k]:value};if(k==='theme'&&(value==='light'||value==='dark')){SH_WRITE_STORE(SH_THEME_KEY,value);SH_SAVE_SHARED(this._hass,this.config?.entity,{theme:value});}this._emit(quiet)}
   /* D6: while a slider is dragged the preview is refreshed at most every 120 ms; release commits at once. */
   _setLazy(k,v){this.config={...this.config,[k]:v};if(!this._emitTimer)this._emitTimer=setTimeout(()=>{this._emitTimer=null;this._emit(true);},120);}
   _toggleSection(k){this._open[k]=!this._open[k];SH_WRITE_STORE(SH_OPEN_KEY,JSON.stringify(this._open));this.render()}
@@ -2457,7 +2537,7 @@ class SmartHeatingCardEditor extends HTMLElement {
   disconnectedCallback(){if(!this._onLangChange)return;window.removeEventListener('sh-language-changed',this._onLangChange);this._onLangChange=null;}
   /* The settings-window preference is authoritative; config.language is only a
      migration fallback for cards that have no saved local preference yet. */
-  _language(){const saved=SH_READ_STORE(SH_LANG_KEY);if(saved)return saved;
+  _language(){const saved=SH_SHARED_GET(this._hass,this.config?.entity,'language')||SH_READ_STORE(SH_LANG_KEY);if(saved)return saved;
     if(this.config?.language)return this.config.language;
     const hl=this._hass?.locale?.language||this._hass?.language;
     if(hl)return hl.toLowerCase().startsWith('uk')?'uk':'en';
@@ -2538,7 +2618,7 @@ class SmartHeatingCardEditor extends HTMLElement {
     if(!this._hass||!this.config)return;
     if(!this._open)this._open=this._restoreOpen();
     const c=this.config,lang=this._language();
-    const editorStoredTheme=SH_READ_STORE(SH_THEME_KEY);
+    const editorStoredTheme=SH_SHARED_GET(this._hass,this.config?.entity,'theme')||SH_READ_STORE(SH_THEME_KEY);
     const editorTheme=editorStoredTheme==='dark'||editorStoredTheme==='light'?editorStoredTheme:(this.config.theme||'light');
     const stateObj=this._hass?.states?.[this.config?.entity], a=stateObj?.attributes||{};
     const general=`<div class="field"><label>${this._ui('Ентіті пристрою')}</label><ha-entity-picker id="entity"></ha-entity-picker></div><div class="field"><label>${this._ui('Тема картки')}</label><div class="choices"><button type="button" data-theme-choice="light" class="${editorTheme==='light'?'active':''}">${this._ui('Світла')}</button><button type="button" data-theme-choice="dark" class="${editorTheme==='dark'?'active':''}">${this._ui('Темна')}</button></div></div>${(()=>{const l=String(c.layout||'auto');return `<div class="field"><label>${this._ui('Розкладка картки')}</label><div class="choices"><button type="button" data-layout-choice="auto" class="${l!=='mobile'&&l!=='wide'?'active':''}">${this._ui('Авто')}</button><button type="button" data-layout-choice="mobile" class="${l==='mobile'?'active':''}">${this._ui('Телефон')}</button><button type="button" data-layout-choice="wide" class="${l==='wide'?'active':''}">${this._ui('Широка')}</button></div></div>`;})()}${this._ctrl('Затримка відправки −/+ у Home Assistant','send_delay',{min:0,max:3000,step:100,unit:' мс',fallback:800})}`;

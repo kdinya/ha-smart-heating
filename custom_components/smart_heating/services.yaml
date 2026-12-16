@@ -274,3 +274,24 @@ set_power_outage:
       description: "Template that is true while the house runs on the inverter, e.g. {{ states('sensor.grid_voltage') | float(0) > 230 }}"
       selector:
         template:
+
+set_card_settings:
+  name: Set card settings
+  description: Save the Lovelace card preferences (theme, theme schedule, language, labels) in Home Assistant so every browser and device shows the same settings.
+  target:
+    entity:
+      integration: smart_heating
+  fields:
+    settings:
+      name: Settings
+      description: "Object with any of: theme, theme_schedule, language, labels, labels_visible."
+      required: true
+      selector:
+        object:
+    replace:
+      name: Replace
+      description: Replace all saved card settings instead of merging.
+      required: false
+      default: false
+      selector:
+        boolean:
