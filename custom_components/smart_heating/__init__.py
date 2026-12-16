@@ -20,8 +20,8 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["climate", "number", "switch"]
 CARD_PATH = Path(__file__).parent / "www"
 CANONICAL_CARD_URL = "/hacsfiles/ha-smart-heating/smart-heating-card.js"
-CARD_VERSION = "1.1.0"
-CARD_BUILD = "redesign-v110-2"
+CARD_VERSION = "1.1.1"
+CARD_BUILD = "redesign-v111-1"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
