@@ -135,11 +135,13 @@ await update({ contact_1_alert: null });
 // ---- program / ECO window ----
 await click('[data-program-btn]');
 if (!card._scheduleOpen) throw new Error('program window did not open');
-// ---- modal lock (0.11.0): everything below an open window is inert, scroll/drag is blocked, Esc closes ----
+// ---- modal lock (0.11.0): everything below an open window is hidden from assistive tech, scroll/drag is blocked, Tab stays in the window, Esc closes ----
+// 1.1.1: no `inert` (it made tablets re-rasterise the whole card on every open/close); Tab is trapped by the card instead.
 {
   const rootEl = card.shadowRoot;
   const base = () => Array.from(rootEl.children).filter((el) => el.tagName !== 'STYLE' && !el.classList.contains('modal-backdrop'));
-  if (!base().length || !base().every((el) => el.hasAttribute('inert'))) throw new Error('content under the open window must be inert');
+  if (!base().length || !base().every((el) => el.getAttribute('aria-hidden') === 'true')) throw new Error('content under the open window must be aria-hidden');
+  if (base().some((el) => el.hasAttribute('inert'))) throw new Error('inert must not be used (full re-raster on tablets)');
   const back = rootEl.querySelector('.modal-backdrop');
   if (back.getAttribute('aria-modal') !== 'true') throw new Error('window must be marked aria-modal');
   const ev = (type, init) => { const e = new window.Event(type, { bubbles: true, cancelable: true, composed: true }); Object.assign(e, init); return e; };
@@ -148,10 +150,18 @@ if (!card._scheduleOpen) throw new Error('program window did not open');
   const t0 = ev('touchstart', { touches: [{ clientX: 10, clientY: 200 }] }); back.dispatchEvent(t0);
   const t1 = ev('touchmove', { touches: [{ clientX: 10, clientY: 120 }] }); back.dispatchEvent(t1);
   if (!t1.defaultPrevented) throw new Error('touch drag on the backdrop must not drag the page behind');
+  {
+    const focusables = [...back.querySelectorAll('button,input,select,textarea,a[href],[tabindex]:not([tabindex="-1"])')].filter(n => !n.disabled);
+    if (focusables.length) {
+      rootEl.querySelector('.control.settings')?.focus?.();
+      const tab = ev('keydown', { key: 'Tab', shiftKey: false }); back.dispatchEvent(tab);
+      if (!tab.defaultPrevented) throw new Error('Tab from outside must be pulled into the open window');
+    }
+  }
   const esc = ev('keydown', { key: 'Escape' }); back.dispatchEvent(esc);
   await new Promise((r) => setTimeout(r, 30));
   if (card._scheduleOpen) throw new Error('Esc must close the top window');
-  if (base().some((el) => el.hasAttribute('inert'))) throw new Error('content must become active again after the window closes');
+  if (base().some((el) => el.hasAttribute('aria-hidden'))) throw new Error('content must become active again after the window closes');
   const w2 = ev('wheel', { deltaX: 0, deltaY: 40 }); window.dispatchEvent(w2);
   if (w2.defaultPrevented) throw new Error('page scrolling must work again after the window closes');
   await click('[data-program-btn]');

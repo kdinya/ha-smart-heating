@@ -100,6 +100,33 @@ const mo = new MutationObserver(() => {}); mo.observe(card.shadowRoot, { subtree
 await update({ current_temperature: 21.9 });
 const muts = mo.takeRecords(); mo.disconnect();
 if (muts.length > 3) throw new Error('room temperature update changed ' + muts.length + ' DOM nodes'); ok();
+
+// 1.1.1: a −/+ tap marks only the part with the target digits as changed, so the next update does not re-check the whole card
+{
+  await update({ temperature: 22 });
+  const before = Object.keys(card._partsDom || {}).length;
+  await click(plus);
+  const after = Object.keys(card._partsDom || {});
+  if (before < 5 || after.length !== before - 1) throw new Error('tap must mark one card part as changed, kept ' + after.length + ' of ' + before);
+  const P = Object.getPrototypeOf(card); const orig = P._morph; let morphs = 0;
+  P._morph = function (...x) { morphs++; return orig.apply(this, x); };
+  await update({ temperature: 22.5 });
+  P._morph = orig;
+  if (morphs > 200) throw new Error('update after a tap re-checked ' + morphs + ' nodes (whole card)'); ok();
+}
+
+// 1.1.1: a card that is not on the page does no work for state updates and redraws once when it comes back
+{
+  card.remove(); await flush();
+  const P = Object.getPrototypeOf(card); const orig = P._setRootHtml; let renders = 0;
+  P._setRootHtml = function (...x) { renders++; return orig.apply(this, x); };
+  for (let i = 0; i < 5; i++) await update({ current_temperature: 20 + i / 10 });
+  if (renders) { P._setRootHtml = orig; throw new Error('detached card rendered ' + renders + ' times'); }
+  document.body.appendChild(card); await flush();
+  P._setRootHtml = orig;
+  if (renders !== 1) throw new Error('card must redraw once after it is back, got ' + renders);
+  if (!$('.room-int, .temp') ) throw new Error('card content missing after reattach'); ok();
+}
 console.log(`debounce: ${n} checks OK`);
 console.log('DEBOUNCE OK');
 process.exit(0);
