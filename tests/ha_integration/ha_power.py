@@ -119,8 +119,8 @@ async def test_inverter_true_false_and_manual(hass: HomeAssistant, freezer):
     a = hass.states.get(CL).attributes
     print("TPL_ERR", a["power_mode"], a["power_template_error"])
     assert a["power_mode"] == "inverter" and a["power_template_error"]
-    # back from unavailable: the first value may be a cached one, keep the pause
-    hass.states.async_set(VOLT, "220"); await hass.async_block_till_done()
+    # back from unavailable with the same value as before: may be a cached one, keep the pause
+    hass.states.async_set(VOLT, "236"); await hass.async_block_till_done()
     a = hass.states.get(CL).attributes
     assert a["power_mode"] == "inverter" and a["power_wait_data"] is True
     # grid back (a fresh value)
@@ -362,3 +362,90 @@ async def test_saving_other_settings_keeps_decision(hass: HomeAssistant, freezer
     await hass.async_block_till_done()
     assert _data(hass).power_wait_data is False and _data(hass).power_mode == "normal"
     assert r.calls == [] and _relays(hass) == ("on", "on")
+
+
+# -- one fresh plug is enough (live HA, 2026-12-18) ---------------------------
+# The grid came back at 00:10; plug T34 came back with 222.3 V (a new value),
+# plug No1 came back with its last inverter value 234 V (cached) and sent a new
+# one only at 00:22: the boiler waited 12 minutes for it.
+
+PLUG_1, PLUG_2 = "sensor.plug_1", "sensor.plug_2"
+STALE_TPL = (
+    "{% set skip = stale if stale is defined else [] %}"
+    "{% set ns = namespace(t=none, v=none) %}"
+    "{% for e in ['sensor.plug_1', 'sensor.plug_2'] if e not in skip %}"
+    "{% set s = states(e) %}"
+    "{% if is_number(s) and s | float > 100 %}"
+    "{% set t = states[e].last_changed %}"
+    "{% if ns.t is none or t > ns.t %}{% set ns.t = t %}{% set ns.v = s | float %}{% endif %}"
+    "{% endif %}{% endfor %}"
+    "{{ 'unavailable' if ns.v is none else ns.v > 230.5 }}"
+)
+OR_TPL = ("{% set a = states('sensor.plug_1') | float(0) %}{% set b = states('sensor.plug_2') | float(0) %}"
+          "{{ a > 230.5 or b > 230.5 }}")
+
+
+async def _two_plugs(hass, freezer, tpl, v1="232.7", v2="234"):
+    e, r, at = await _start(hass, outage_in_min=600)
+    hass.states.async_set(PLUG_1, v1); hass.states.async_set(PLUG_2, v2)
+    await hass.services.async_call("smart_heating", "set_power_outage", {"entity_id": CL, "inverter_template": tpl}, blocking=True)
+    await hass.async_block_till_done()
+    assert _data(hass).power_wait_data is True
+    # both plugs send new values: on the inverter
+    hass.states.async_set(PLUG_1, "232.6"); hass.states.async_set(PLUG_2, "235")
+    await hass.async_block_till_done()
+    assert _data(hass).power_wait_data is False and _data(hass).power_mode == "inverter"
+    return e, r
+
+
+async def test_grid_back_one_plug_new_value_other_cached(hass: HomeAssistant, freezer):
+    await _two_plugs(hass, freezer, STALE_TPL)
+    hass.states.async_set(PLUG_1, "unavailable"); hass.states.async_set(PLUG_2, "unavailable")
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, 1)
+    hass.states.async_set(PLUG_1, "222.3"); await hass.async_block_till_done()  # a new reading
+    await _tick(hass, freezer, 1)
+    hass.states.async_set(PLUG_2, "235"); await hass.async_block_till_done()    # its cached value
+    a = hass.states.get(CL).attributes
+    print("\nONE_FRESH", a["power_mode"], a["power_wait_data"], a["power_template_error"], _relays(hass))
+    assert a["power_mode"] == "normal" and a["power_wait_data"] is False and a["power_template_error"] is None
+    await _tick(hass, freezer, 1)
+    assert _relays(hass) == ("on", "on")
+    # plug 2 finally sends a new grid value: still the grid
+    hass.states.async_set(PLUG_2, "219"); await hass.async_block_till_done()
+    assert _data(hass).power_mode == "normal" and _data(hass).power_wait_data is False
+
+
+async def test_cached_plug_first_then_fresh_plug(hass: HomeAssistant, freezer):
+    await _two_plugs(hass, freezer, STALE_TPL)
+    hass.states.async_set(PLUG_1, "unavailable"); hass.states.async_set(PLUG_2, "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set(PLUG_2, "235"); await hass.async_block_till_done()    # cached, comes first
+    a = hass.states.get(CL).attributes
+    assert a["power_mode"] == "inverter" and a["power_wait_data"] is True and a["power_template_error"] is None
+    hass.states.async_set(PLUG_1, "222.3"); await hass.async_block_till_done()
+    assert _data(hass).power_mode == "normal" and _data(hass).power_wait_data is False
+
+
+async def test_inverter_again_cached_grid_plug_skipped(hass: HomeAssistant, freezer):
+    # On the grid; plug 2 drops out and comes back with its old grid value
+    # while plug 1 already shows the inverter: the cached grid value is skipped.
+    await _two_plugs(hass, freezer, STALE_TPL)
+    hass.states.async_set(PLUG_1, "222"); hass.states.async_set(PLUG_2, "219"); await hass.async_block_till_done()
+    assert _data(hass).power_mode == "normal"
+    hass.states.async_set(PLUG_2, "unavailable"); await hass.async_block_till_done()
+    hass.states.async_set(PLUG_1, "232.7"); await hass.async_block_till_done()
+    assert _data(hass).power_mode == "inverter"
+    hass.states.async_set(PLUG_2, "219"); await hass.async_block_till_done()   # cached grid value
+    a = hass.states.get(CL).attributes
+    assert a["power_mode"] == "inverter" and a["power_wait_data"] is False
+
+
+async def test_template_without_stale_still_waits_for_every_plug(hass: HomeAssistant, freezer):
+    await _two_plugs(hass, freezer, OR_TPL)
+    hass.states.async_set(PLUG_1, "unavailable"); hass.states.async_set(PLUG_2, "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set(PLUG_1, "222.3"); hass.states.async_set(PLUG_2, "235"); await hass.async_block_till_done()
+    assert _data(hass).power_mode == "inverter" and _data(hass).power_wait_data is True
+    hass.states.async_set(PLUG_2, "219"); await hass.async_block_till_done()
+    assert _data(hass).power_mode == "normal" and _data(hass).power_wait_data is False
