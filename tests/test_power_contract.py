@@ -43,3 +43,8 @@ class PowerContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_stale_sources_exposed_to_template(self):
+        self.assertIn('{"stale": sorted(self._power_suspect)}', COORD)
+        self.assertIn("TrackTemplate(template, self._power_variables())", COORD)
+        self.assertIn("self._power_last", COORD)

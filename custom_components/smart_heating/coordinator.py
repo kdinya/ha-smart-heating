@@ -341,11 +341,15 @@ class SmartHeatingData:
         self._inverter_on: bool = False
         # Fresh-data gate for the inverter template: after a start, a template
         # change or a source entity coming back, its value may be a stale cached
-        # one (MQTT retained / restored state). Until every source shows a new
-        # value, "grid" is not trusted and the pause stays on.
+        # one (MQTT retained / restored state). Until a source shows a new value
+        # (every source for a template without the `stale` variable), "grid" is
+        # not trusted and the pause stays on.
         self.power_wait_data: bool = False
         self._power_suspect: dict[str, str] = {}
         self._power_fresh: set[str] = set()
+        # Last valid value of each source: a source that comes back with a
+        # different value shows a new reading, not a cached one.
+        self._power_last: dict[str, str] = {}
         self._power_sources: set[str] = set()
         self._remove_power_sources: Callable[[], None] | None = None
         self._planned_outage: datetime | None = None
@@ -1116,19 +1120,42 @@ class SmartHeatingData:
             )
         if self.inverter_template:
             template = Template(self.inverter_template, self.hass)
-            try:
-                self._apply_inverter_result(template.async_render(parse_result=False), log=True)
-            except TemplateError as err:
-                self._apply_inverter_result(err, log=True)
-            info = async_track_template_result(
-                self.hass, [TrackTemplate(template, None)], self._on_inverter_template
-            )
-            self._remove_power_template = info.async_remove
             if restart_gate:
                 self._start_fresh_gate(template)
+            self._track_inverter_template()
         else:
             self.power_wait_data = False
         self._update_power_mode()
+
+    def _stale_aware(self) -> bool:
+        """The template skips stale sources itself (uses the `stale` variable)."""
+        return bool(self.inverter_template and re.search(r"\bstale\b", self.inverter_template))
+
+    def _power_variables(self) -> dict[str, Any]:
+        # Sources whose value may be an old cached one; a template can skip them.
+        return {"stale": sorted(self._power_suspect)}
+
+    def _render_inverter_template(self) -> Any:
+        try:
+            return Template(self.inverter_template, self.hass).async_render(
+                self._power_variables(), parse_result=False
+            )
+        except TemplateError as err:
+            return err
+
+    def _track_inverter_template(self) -> None:
+        """(Re)subscribe to the template result with the current `stale` list."""
+        if self._remove_power_template:
+            self._remove_power_template()
+            self._remove_power_template = None
+        if not self.hass or not self.inverter_template:
+            return
+        self._apply_inverter_result(self._render_inverter_template(), log=True)
+        template = Template(self.inverter_template, self.hass)
+        info = async_track_template_result(
+            self.hass, [TrackTemplate(template, self._power_variables())], self._on_inverter_template
+        )
+        self._remove_power_template = info.async_remove
 
     def _start_fresh_gate(self, template: Template) -> None:
         """Wait for new values of the template's entities before trusting "grid"."""
@@ -1143,6 +1170,7 @@ class SmartHeatingData:
             state = self.hass.states.get(entity_id)
             if state is not None and state.state not in UNAVAILABLE_STATES:
                 self._power_suspect[entity_id] = state.state
+                self._power_last[entity_id] = state.state
         # A template without entities cannot be checked for freshness.
         self.power_wait_data = bool(sources)
         if self.power_wait_data:
@@ -1160,39 +1188,67 @@ class SmartHeatingData:
             return
         new = new_state.state if new_state is not None else None
         old = old_state.state if old_state is not None else None
+        stale_aware = self._stale_aware()
+        stale_before = set(self._power_suspect)
         if new is None or new in UNAVAILABLE_STATES:
             # Gone: not waited for; its first value after coming back is suspect.
             self._power_suspect.pop(entity_id, None)
             self._power_fresh.discard(entity_id)
+            self._after_power_source_change(stale_aware, stale_before)
             return
+        last = self._power_last.get(entity_id)
+        self._power_last[entity_id] = new
         if old is None or old in UNAVAILABLE_STATES:
-            self._power_suspect[entity_id] = new
-            self._power_fresh.discard(entity_id)
-            if not self.power_wait_data:
-                self.power_wait_data = True
-                _LOGGER.info("%s: %s is back, waiting for its fresh data", self.name, entity_id)
-                self._update_power_mode()
-            return
-        suspect = self._power_suspect.get(entity_id)
-        if suspect is not None and new != suspect:
-            self._power_suspect.pop(entity_id, None)
-            self._power_fresh.add(entity_id)
-        elif suspect is None and new != old:
-            self._power_fresh.add(entity_id)
-        if self.power_wait_data and not self._power_suspect and self._power_fresh:
+            if last is not None and new != last:
+                # Back with another value than before it went away: a new reading.
+                self._power_suspect.pop(entity_id, None)
+                self._power_fresh.add(entity_id)
+            else:
+                self._power_suspect[entity_id] = new
+                self._power_fresh.discard(entity_id)
+                # Another fresh source still decides when the template skips stale ones.
+                if not self.power_wait_data and not (stale_aware and self._power_fresh):
+                    self.power_wait_data = True
+                    _LOGGER.info("%s: %s is back, waiting for its fresh data", self.name, entity_id)
+                    self._update_power_mode()
+                self._after_power_source_change(stale_aware, stale_before)
+                return
+        else:
+            suspect = self._power_suspect.get(entity_id)
+            if suspect is not None and new != suspect:
+                self._power_suspect.pop(entity_id, None)
+                self._power_fresh.add(entity_id)
+            elif suspect is None and new != old:
+                self._power_fresh.add(entity_id)
+        self._after_power_source_change(stale_aware, stale_before)
+
+    def _after_power_source_change(self, stale_aware: bool, stale_before: set[str]) -> None:
+        if self.power_wait_data:
+            # One fresh source is enough for a template that skips stale ones;
+            # other templates wait for every source.
+            ready = bool(self._power_fresh) and (stale_aware or not self._power_suspect)
+            if not ready:
+                if stale_aware and set(self._power_suspect) != stale_before:
+                    self._track_inverter_template()
+                return
             # Decide with the fresh value now, before the template tracker runs,
             # so a stale "grid" never wins for a moment.
-            try:
-                result: Any = Template(self.inverter_template, self.hass).async_render(parse_result=False)
-            except TemplateError as err:
-                result = err
-            self._apply_inverter_result(result, log=True)
+            if stale_aware:
+                self._track_inverter_template()
+                result: Any = self._render_inverter_template()
+            else:
+                result = self._render_inverter_template()
+                self._apply_inverter_result(result, log=True)
             if parse_template_bool(result) is None:
                 return
             self.power_wait_data = False
             _LOGGER.info(
                 "%s: fresh power data received: %s", self.name, "inverter" if self._inverter_on else "grid"
             )
+            self._update_power_mode()
+            return
+        if stale_aware and set(self._power_suspect) != stale_before:
+            self._track_inverter_template()
             self._update_power_mode()
 
     @callback
@@ -1208,11 +1264,18 @@ class SmartHeatingData:
         # Called only when the rendered result changes, not on every voltage update.
         if not updates:
             return
-        self._apply_inverter_result(updates[-1].result, log=True)
+        # A template that skips stale sources is rendered with the current
+        # `stale` list (the tracker may still hold the list it was set up with).
+        result = self._render_inverter_template() if self._stale_aware() else updates[-1].result
+        self._apply_inverter_result(result, log=True)
         self._update_power_mode()
 
     def _apply_inverter_result(self, result: Any, log: bool = False) -> None:
         value = parse_template_bool(result)
+        if value is None and self.power_wait_data and not isinstance(result, Exception):
+            # No trusted source yet (all skipped as stale): just waiting, not an error.
+            self.power_template_error = None
+            return
         if value is None:
             # User decision 2026-12-14: keep the previous state on errors/unavailable.
             error = str(result) if isinstance(result, Exception) else f"result: {result}"
