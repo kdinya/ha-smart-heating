@@ -50,7 +50,7 @@ jobs:
       - name: Render the card in a headless DOM
         run: |
           npm install --no-save --silent jsdom
-          for t in card_smoke card_interactions controls_regression perf_debounce card_migration card_settings_sync editor_sliders_audit; do node tests/$t.mjs www/smart-heating-card.js; done
+          for t in card_smoke card_interactions controls_regression perf_debounce card_migration card_settings_sync editor_sliders_audit card_dial_parts; do node tests/$t.mjs www/smart-heating-card.js; done
 
   hassfest:
     name: Hassfest

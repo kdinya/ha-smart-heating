@@ -431,7 +431,10 @@ class SmartHeatingCard extends HTMLElement {
       const nextParts=this._partsNext||{},domParts=this._partsDom||{};let src=cardHtml;
       for(const k in nextParts){const h=nextParts[k];if(domParts[k]!==h)continue;const tag=/^<([a-zA-Z][\w-]*)/.exec(h);if(tag)src=src.replace(h,`<${tag[1]} data-shp="${k}" data-sh-keep></${tag[1]}>`);}
       const morphWith=html=>{const t=document.createElement('template');t.innerHTML=html;const next=t.content.firstElementChild;if(next)this._morph(card,next);};
-      this._keepMiss=false;morphWith(src);if(this._keepMiss&&src!==cardHtml){this._keepMiss=false;morphWith(cardHtml);}
+      this._keepMiss=false;morphWith(src);
+      /* 1.1.1 fix: a stub can also land in the DOM without a miss being noticed — appended or swapped in together with a new sibling
+         (the program/ECO pill appearing in front of the dial shifts the children), which left the dial empty. Any stub left means a full patch. */
+      if((this._keepMiss||card.querySelector('[data-sh-keep]'))&&src!==cardHtml){this._keepMiss=false;morphWith(cardHtml);}
       this._partsDom={...nextParts};this._lastCardHtml=cardHtml;this._scheduleLeftLayout();}
     let restChanged=false;
     if(rest!==this._lastRest){while(card.nextSibling)card.nextSibling.remove();if(rest){const t=document.createElement('template');t.innerHTML=rest;root.appendChild(t.content);}this._lastRest=rest;restChanged=true;}
@@ -1439,7 +1442,7 @@ ha-card .center.group-climate .dial.rd .power-times.pt-on .pt-clock{color:#7ef0a
 ha-card .center.group-climate .dial.rd .power-times.pt-off .pt-label svg{color:#fbbf24!important}
 ha-card .center.group-climate .dial.rd .power-times.pt-off .pt-time{color:#fde68a!important;background:linear-gradient(180deg,#4a3a0fe6,#30250ae6)!important;box-shadow:inset 0 0 0 calc(var(--rd) * .0045) #f5b82e,0 0 calc(var(--rd) * .025) #f59e0b88,inset 0 0 calc(var(--rd) * .02) #f59e0b55!important}
 /* Room temperature: large 7-segment digits, smaller decimal, small degree mark at the baseline. */
-ha-card .center.group-climate .dial.rd .temp{position:absolute!important;left:50%!important;top:50%!important;transform:translate(calc(-50% + var(--rd) * .035),-50%)!important;margin:0!important;display:flex!important;align-items:flex-end;white-space:nowrap;font-family:'7segment',monospace!important;font-weight:normal!important;font-size:calc(var(--rd) * .385)!important;line-height:1!important;letter-spacing:0!important;color:#fbfcfd!important;-webkit-text-stroke:.012em #fbfcfd;text-shadow:0 0 calc(var(--rd) * .012) #ffffff59,0 calc(var(--rd) * .004) calc(var(--rd) * .01) #000!important}
+ha-card .center.group-climate .dial.rd .temp{position:absolute!important;left:50%!important;top:50%!important;transform:translate(calc(-50% + var(--rd) * .035),-50%)!important;margin:0!important;display:flex!important;align-items:baseline!important;white-space:nowrap;font-family:'7segment',monospace!important;font-weight:normal!important;font-size:calc(var(--rd) * .385)!important;line-height:1!important;letter-spacing:0!important;color:#fbfcfd!important;-webkit-text-stroke:.012em #fbfcfd;text-shadow:0 0 calc(var(--rd) * .012) #ffffff59,0 calc(var(--rd) * .004) calc(var(--rd) * .01) #000!important}
 ha-card .center.group-climate .dial.rd .temp .temp-int{letter-spacing:.02em!important}
 ha-card .center.group-climate .dial.rd .temp .temp-dec{font-size:.6em!important;letter-spacing:0!important;margin-left:-.06em}
 ha-card .center.group-climate .dial.rd .temp .temp-unit{display:inline-block!important;width:calc(var(--rd) * .086)!important;height:calc(var(--rd) * .078)!important;font-size:0!important;line-height:0!important;color:transparent!important;margin:0 0 calc(var(--rd) * .006) calc(var(--rd) * .03)!important;vertical-align:baseline!important;background:#fbfcfd;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 40'%3E%3Cpath d='M0 0h13v13H0z M4.3 4.3v4.4h4.4V4.3z' fill-rule='evenodd'/%3E%3Cpath d='M18.5 0h25l-5 6h-15z M16 2.2l5.5 5.3v10.3L16 20z M16 20l5.5 2.2v10.3L16 37.8z M23.5 34h15l5 6h-25z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 40'%3E%3Cpath d='M0 0h13v13H0z M4.3 4.3v4.4h4.4V4.3z' fill-rule='evenodd'/%3E%3Cpath d='M18.5 0h25l-5 6h-15z M16 2.2l5.5 5.3v10.3L16 20z M16 20l5.5 2.2v10.3L16 37.8z M23.5 34h15l5 6h-25z'/%3E%3C/svg%3E") center/contain no-repeat;filter:drop-shadow(0 0 calc(var(--rd) * .006) #ffffff66)}
@@ -1649,8 +1652,9 @@ ha-card.sh-theme-light .lb-s0{stop-color:#fff;stop-opacity:1}ha-card.sh-theme-li
 ha-card.sh-theme-dark .lb-well{background:radial-gradient(circle at 50% 28%,#ffffff12 0%,#ffffff08 55%,#0000001a 100%);box-shadow:0 0 0 1px #ffffff14,inset 0 1px #ffffff1a,0 1px 3px #0004}
 /* Bottom panel: corner radius and a working button gap. */
 ha-card.sh-theme-dark .control-panel,ha-card.sh-theme-light .control-panel{border-radius:calc(var(--panel-r,3.5) * 1cqw)!important;grid-template-columns:repeat(5,auto)!important;justify-content:center!important;column-gap:calc(var(--panel-bgap,11.3) * 1cqw)!important}
-/* Centre: °C sits on the digits' bottom line; the target digits get a dark halo to stay readable over the flame. */
-ha-card .center.group-climate .dial.rd .temp .temp-unit{margin-bottom:calc(var(--rd) * var(--sh-unit-lift,.064))!important}
+/* Centre: integer, decimal and °C share one baseline (the digits' bottom line) at any decimal/unit size: the row is baseline-aligned
+   and the °C box puts its own (empty) text line at its bottom, so its bottom edge sits on that baseline; the target digits get a dark halo to stay readable over the flame. */
+ha-card .center.group-climate .dial.rd .temp .temp-unit{display:inline-flex!important;flex-direction:column;justify-content:flex-end;margin-bottom:calc(var(--rd) * var(--sh-unit-lift,0))!important}
 ha-card .center.group-climate .dial.rd .target strong{text-shadow:0 0 calc(var(--rd) * .006) #000,0 calc(var(--rd) * .004) calc(var(--rd) * .018) #000d,0 0 calc(var(--rd) * .045) #000a!important}
 /* Editor preview: everything that costs GPU/CPU is switched off. */
 :host(.sh-lite) *,:host(.sh-lite) *::before,:host(.sh-lite) *::after{animation:none!important;transition:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
