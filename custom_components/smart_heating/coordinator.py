@@ -293,6 +293,9 @@ class SmartHeatingData:
 
         self._switch_1_last_sent_time: float = 0.0
         self._switch_2_last_sent_time: float = 0.0
+        # Recent commands sent to contact 2 (state -> time): their late echo is
+        # not a hand-made switch.
+        self._switch_2_cmd_times: dict[str, float] = {}
         self.relay_mismatch_1: bool = False
         self.relay_mismatch_2: bool = False
         self.relay_warning: str | None = None
@@ -336,6 +339,15 @@ class SmartHeatingData:
         self.power_mode: str = POWER_NORMAL
         self.power_template_error: str | None = None
         self._inverter_on: bool = False
+        # Fresh-data gate for the inverter template: after a start, a template
+        # change or a source entity coming back, its value may be a stale cached
+        # one (MQTT retained / restored state). Until every source shows a new
+        # value, "grid" is not trusted and the pause stays on.
+        self.power_wait_data: bool = False
+        self._power_suspect: dict[str, str] = {}
+        self._power_fresh: set[str] = set()
+        self._power_sources: set[str] = set()
+        self._remove_power_sources: Callable[[], None] | None = None
         self._planned_outage: datetime | None = None
         # Contacts switched on by hand (card or device) while paused by stage 5.
         self._power_allow_1: bool = False
@@ -537,6 +549,7 @@ class SmartHeatingData:
             "_relay_check_2",
             "_remove_power_listener",
             "_remove_power_template",
+            "_remove_power_sources",
             "_remove_power_timer",
         ):
             cancel = getattr(self, attr, None)
@@ -710,6 +723,17 @@ class SmartHeatingData:
                 return
             # Stage 2.11: contact 2 is not part of the hysteresis; only mirror it.
             if new_state and new_state.state in ("on", "off"):
+                if (
+                    time.monotonic() - self._switch_2_cmd_times.get(new_state.state, -OWN_COMMAND_ECHO_WINDOW)
+                    < OWN_COMMAND_ECHO_WINDOW
+                    and new_state.state != self._desired_2()
+                ):
+                    # A late echo of our own earlier command (e.g. the pause
+                    # ended right after it was sent): not a hand-made switch.
+                    self._switch_2_last_sent_time = 0.0
+                    self.sync_output()
+                    self._notify_if_changed()
+                    return
                 phys_on = (new_state.state == "on")
                 if self.power_hold and not self._power_allow_2:
                     if not phys_on:
@@ -958,6 +982,7 @@ class SmartHeatingData:
                     if current_2.state != desired_2:
                         if (now - self._switch_2_last_sent_time) >= cooldown:
                             self._switch_2_last_sent_time = now
+                            self._switch_2_cmd_times[desired_2] = now
                             self.hass.async_create_task(
                                 self.hass.services.async_call(
                                     _service_domain(switch_2_id),
@@ -1049,6 +1074,7 @@ class SmartHeatingData:
 
     def set_power_outage(self, **settings: Any) -> None:
         """Change outage / inverter settings; an empty value clears a setting."""
+        old_template = self.inverter_template
         for key in ("outage_entity", "power_back_entity", "inverter_template"):
             if key in settings:
                 value = settings[key]
@@ -1062,16 +1088,21 @@ class SmartHeatingData:
                 setattr(self, key, int(clamp(float(settings[key]), 0, MAX_OUTAGE_MINUTES)))
         if "outage_entity" in settings:
             self._planned_outage = None
-        if "inverter_template" in settings:
+        template_changed = self.inverter_template != old_template
+        if template_changed:
             self._inverter_on = False
             self.power_template_error = None
         self._async_save_store()
-        self._setup_power_tracking()
+        # Saving other settings keeps the fresh-data gate as it is.
+        self._setup_power_tracking(restart_gate=template_changed)
         self._notify_if_changed()
 
-    def _setup_power_tracking(self) -> None:
+    def _setup_power_tracking(self, restart_gate: bool = True) -> None:
         """(Re)subscribe to the outage entities and the inverter template."""
-        for attr in ("_remove_power_listener", "_remove_power_template"):
+        attrs = ["_remove_power_listener", "_remove_power_template"]
+        if restart_gate:
+            attrs.append("_remove_power_sources")
+        for attr in attrs:
             cancel = getattr(self, attr)
             if cancel:
                 cancel()
@@ -1093,7 +1124,76 @@ class SmartHeatingData:
                 self.hass, [TrackTemplate(template, None)], self._on_inverter_template
             )
             self._remove_power_template = info.async_remove
+            if restart_gate:
+                self._start_fresh_gate(template)
+        else:
+            self.power_wait_data = False
         self._update_power_mode()
+
+    def _start_fresh_gate(self, template: Template) -> None:
+        """Wait for new values of the template's entities before trusting "grid"."""
+        try:
+            sources = set(template.async_render_to_info().entities)
+        except Exception:  # noqa: BLE001 - the template error is reported elsewhere
+            sources = set()
+        self._power_sources = sources
+        self._power_fresh = set()
+        self._power_suspect = {}
+        for entity_id in sources:
+            state = self.hass.states.get(entity_id)
+            if state is not None and state.state not in UNAVAILABLE_STATES:
+                self._power_suspect[entity_id] = state.state
+        # A template without entities cannot be checked for freshness.
+        self.power_wait_data = bool(sources)
+        if self.power_wait_data:
+            _LOGGER.info("%s: inverter template: waiting for fresh data from %s", self.name, sorted(sources))
+            self._remove_power_sources = async_track_state_change_event(
+                self.hass, list(sources), self._on_power_source_change
+            )
+
+    @callback
+    def _on_power_source_change(self, event: Any) -> None:
+        data = getattr(event, "data", {})
+        entity_id = data.get("entity_id")
+        old_state, new_state = data.get("old_state"), data.get("new_state")
+        if entity_id not in self._power_sources:
+            return
+        new = new_state.state if new_state is not None else None
+        old = old_state.state if old_state is not None else None
+        if new is None or new in UNAVAILABLE_STATES:
+            # Gone: not waited for; its first value after coming back is suspect.
+            self._power_suspect.pop(entity_id, None)
+            self._power_fresh.discard(entity_id)
+            return
+        if old is None or old in UNAVAILABLE_STATES:
+            self._power_suspect[entity_id] = new
+            self._power_fresh.discard(entity_id)
+            if not self.power_wait_data:
+                self.power_wait_data = True
+                _LOGGER.info("%s: %s is back, waiting for its fresh data", self.name, entity_id)
+                self._update_power_mode()
+            return
+        suspect = self._power_suspect.get(entity_id)
+        if suspect is not None and new != suspect:
+            self._power_suspect.pop(entity_id, None)
+            self._power_fresh.add(entity_id)
+        elif suspect is None and new != old:
+            self._power_fresh.add(entity_id)
+        if self.power_wait_data and not self._power_suspect and self._power_fresh:
+            # Decide with the fresh value now, before the template tracker runs,
+            # so a stale "grid" never wins for a moment.
+            try:
+                result: Any = Template(self.inverter_template, self.hass).async_render(parse_result=False)
+            except TemplateError as err:
+                result = err
+            self._apply_inverter_result(result, log=True)
+            if parse_template_bool(result) is None:
+                return
+            self.power_wait_data = False
+            _LOGGER.info(
+                "%s: fresh power data received: %s", self.name, "inverter" if self._inverter_on else "grid"
+            )
+            self._update_power_mode()
 
     @callback
     def _on_power_entity_change(self, event: Any) -> None:
@@ -1137,7 +1237,7 @@ class SmartHeatingData:
         Only the user's template decides (the schedule may say "outage" while
         the grid is still there).
         """
-        return bool(self.inverter_template and self._inverter_on)
+        return bool(self.inverter_template and (self._inverter_on or self.power_wait_data))
 
     def _read_time_entity(self, entity_id: str | None) -> datetime | None:
         if not entity_id or not self.hass:
@@ -1246,6 +1346,7 @@ class SmartHeatingData:
             "power_next_outage": _iso(self._read_outage_time()),
             "power_back_at": _iso(self._read_time_entity(self.power_back_entity)),
             "power_template_error": self.power_template_error,
+            "power_wait_data": self.power_wait_data,
             "outage_entity": self.outage_entity,
             "power_back_entity": self.power_back_entity,
             "outage_pre_off_min": self.outage_pre_off_min,
