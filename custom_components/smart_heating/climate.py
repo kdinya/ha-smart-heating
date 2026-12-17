@@ -67,6 +67,7 @@ class SmartHeatingClimate(RestoreEntity, ClimateEntity):
             "power_resume_at",
             "power_outage_at",
             "power_template_error",
+            "power_wait_data",
             "outage_entity",
             "power_back_entity",
             "power_next_outage",
