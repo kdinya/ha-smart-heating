@@ -330,9 +330,10 @@ async def test_restart_on_grid_resumes_after_fresh_value(hass: HomeAssistant, fr
 async def test_restart_sources_unknown_then_cached_value(hass: HomeAssistant, freezer):
     # MQTT sensors start unknown and then get the retained (old) value.
     e, r, at = await _start(hass, outage_in_min=600, template=True, freezer=freezer)
+    hass.states.async_set(VOLT, "218"); await hass.async_block_till_done()  # last value before the restart
     hass.states.async_set(VOLT, "unknown"); await hass.async_block_till_done()
     await _restart(hass, e, r)
-    hass.states.async_set(VOLT, "218"); await hass.async_block_till_done()  # retained
+    hass.states.async_set(VOLT, "218"); await hass.async_block_till_done()  # retained = the same old value
     assert _data(hass).power_mode == "inverter" and _relays(hass)[0] == "off"
     hass.states.async_set(VOLT, "234"); await hass.async_block_till_done()
     assert _data(hass).power_mode == "inverter" and _data(hass).power_wait_data is False
@@ -449,3 +450,92 @@ async def test_template_without_stale_still_waits_for_every_plug(hass: HomeAssis
     assert _data(hass).power_mode == "inverter" and _data(hass).power_wait_data is True
     hass.states.async_set(PLUG_2, "219"); await hass.async_block_till_done()
     assert _data(hass).power_mode == "normal" and _data(hass).power_wait_data is False
+
+
+# -- steady plugs after a restart (live HA, 2026-12-18 08:08) ------------------
+# After a restart both plugs showed a steady 220 V and sent nothing new: the
+# boiler waited for fresh data with the grid on.
+
+async def test_steady_plugs_wait_ends_after_limit(hass: HomeAssistant, freezer):
+    await _two_plugs(hass, freezer, STALE_TPL)
+    hass.states.async_set(PLUG_1, "unavailable"); hass.states.async_set(PLUG_2, "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set(PLUG_1, "232.6"); hass.states.async_set(PLUG_2, "235")  # same values: suspect
+    await hass.async_block_till_done()
+    assert _data(hass).power_wait_data is True
+    await _tick(hass, freezer, 10)
+    assert _data(hass).power_wait_data is True
+    hass.states.async_set(PLUG_1, "unavailable"); hass.states.async_set(PLUG_2, "unavailable")
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, 1)
+    hass.states.async_set(PLUG_1, "219"); hass.states.async_set(PLUG_2, "220")
+    await hass.async_block_till_done()
+    # new values: the grid at once
+    assert _data(hass).power_wait_data is False and _data(hass).power_mode == "normal"
+
+
+async def test_cached_values_trusted_after_limit(hass: HomeAssistant, freezer):
+    await _two_plugs(hass, freezer, STALE_TPL)
+    hass.states.async_set(PLUG_1, "222"); hass.states.async_set(PLUG_2, "219"); await hass.async_block_till_done()
+    assert _data(hass).power_mode == "normal"
+    hass.states.async_set(PLUG_1, "unavailable"); hass.states.async_set(PLUG_2, "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set(PLUG_1, "222"); hass.states.async_set(PLUG_2, "219")  # same as before: suspect
+    await hass.async_block_till_done()
+    a = hass.states.get(CL).attributes
+    assert a["power_wait_data"] is True and a["power_mode"] == "inverter"
+    await _tick(hass, freezer, 14)
+    assert _data(hass).power_wait_data is True
+    await _tick(hass, freezer, 2)
+    a = hass.states.get(CL).attributes
+    assert a["power_wait_data"] is False and a["power_mode"] == "normal" and a["power_template_error"] is None
+
+
+async def test_gate_start_value_other_than_last_seen_is_fresh(hass: HomeAssistant, freezer):
+    # Last values seen before a restart differ from the current ones: new readings.
+    await _two_plugs(hass, freezer, STALE_TPL)
+    hass.states.async_set(PLUG_1, "220"); hass.states.async_set(PLUG_2, "220"); await hass.async_block_till_done()
+    d = _data(hass)
+    d._power_last = {PLUG_1: "227", PLUG_2: "224.7"}
+    await hass.services.async_call("smart_heating", "set_power_outage", {"entity_id": CL, "inverter_template": "{# changed #}" + STALE_TPL}, blocking=True)
+    await hass.async_block_till_done()
+    assert d.power_wait_data is False and d.power_mode == "normal"
+
+
+async def test_gate_start_same_as_last_seen_waits(hass: HomeAssistant, freezer):
+    await _two_plugs(hass, freezer, STALE_TPL)
+    d = _data(hass)
+    await hass.services.async_call("smart_heating", "set_power_outage", {"entity_id": CL, "inverter_template": "{# changed #}" + STALE_TPL}, blocking=True)
+    await hass.async_block_till_done()
+    assert d.power_wait_data is True
+
+
+def _room_fresh(hass):
+    return hass.states.get(CL).attributes.get("room_temperature_fresh")
+
+
+async def test_room_value_at_start_unconfirmed_until_new_reading(hass: HomeAssistant, freezer):
+    # After an HA restart a battery sensor shows its cached value until it reports again.
+    await _start(hass, room="22.54")
+    assert _room_fresh(hass) is False
+    hass.states.async_set("sensor.room", "21.26"); await hass.async_block_till_done()
+    assert _room_fresh(hass) is True
+    assert hass.states.get(CL).attributes["current_temperature"] == 21.3
+
+
+async def test_room_value_trusted_after_limit(hass: HomeAssistant, freezer):
+    await _start(hass, room="21.0")
+    assert _room_fresh(hass) is False
+    await _tick(hass, freezer, 16)
+    assert _room_fresh(hass) is True
+
+
+async def test_room_back_from_unavailable_unconfirmed_again(hass: HomeAssistant, freezer):
+    await _start(hass, room="21.0")
+    hass.states.async_set("sensor.room", "21.1"); await hass.async_block_till_done()
+    assert _room_fresh(hass) is True
+    hass.states.async_set("sensor.room", "unavailable"); await hass.async_block_till_done()
+    hass.states.async_set("sensor.room", "22.5"); await hass.async_block_till_done()
+    assert _room_fresh(hass) is False
+    hass.states.async_set("sensor.room", "21.3"); await hass.async_block_till_done()
+    assert _room_fresh(hass) is True
