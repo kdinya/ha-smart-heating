@@ -92,3 +92,7 @@ SERVICE_SET_TEMP_STEP = "set_temp_step"
 SERVICE_SET_ECO_TEMPERATURE = "set_eco_temperature"
 SERVICE_SET_MIN_TARGET_TEMPERATURE = "set_min_target_temperature"
 SERVICE_SET_MAX_TARGET_TEMPERATURE = "set_max_target_temperature"
+
+# The longest wait for a new value from the inverter template sources (minutes);
+# a plug that reports only on change can keep a steady value for a long time.
+FRESH_DATA_MAX_WAIT_MIN = 15

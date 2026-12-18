@@ -28,6 +28,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_HEATING,
+    FRESH_DATA_MAX_WAIT_MIN,
     CONF_HUMIDITY,
     CONF_HYSTERESIS,
     CONF_HYSTERESIS_ON,
@@ -273,6 +274,11 @@ class SmartHeatingData:
             MAX_TEMP_STEP,
         )
         self._store: Store | None = Store(hass, 1, f"smart_heating_{entry.entry_id}") if hass else None
+        # Last values of the inverter template's sources, kept across restarts:
+        # a source showing another value after a restart has a new reading.
+        self._power_last_store: Store | None = (
+            Store(hass, 1, f"smart_heating_{entry.entry_id}_power_last") if hass else None
+        )
         self.active_program: str | None = None
         self.programs: dict[str, Any] = {
             "P1": {
@@ -352,6 +358,12 @@ class SmartHeatingData:
         self._power_last: dict[str, str] = {}
         self._power_sources: set[str] = set()
         self._remove_power_sources: Callable[[], None] | None = None
+        self._remove_fresh_timer: Callable[[], None] | None = None
+        # Room sensor value confirmed since the start: after an HA restart a
+        # battery Zigbee sensor shows its cached (possibly hours old) value
+        # until it reports again, so the card marks that value as unconfirmed.
+        self.room_temperature_fresh = False
+        self._remove_room_timer: Callable[[], None] | None = None
         self._planned_outage: datetime | None = None
         # Contacts switched on by hand (card or device) while paused by stage 5.
         self._power_allow_1: bool = False
@@ -507,7 +519,9 @@ class SmartHeatingData:
         self._remove_hour_listener = async_track_time_change(
             self.hass, self._on_hour_change, minute=0, second=0
         )
+        await self._async_load_power_last()
         self._setup_power_tracking()
+        self._room_wait_fresh()
         self.evaluate()
 
     @callback
@@ -555,6 +569,8 @@ class SmartHeatingData:
             "_remove_power_template",
             "_remove_power_sources",
             "_remove_power_timer",
+            "_remove_fresh_timer",
+            "_remove_room_timer",
         ):
             cancel = getattr(self, attr, None)
             if cancel:
@@ -707,6 +723,11 @@ class SmartHeatingData:
                 await self._store.async_save(self._store_data())
             except Exception as err:
                 _LOGGER.warning("Could not persist Smart Heating state on shutdown: %s", err)
+        if self._power_last_store and self._power_last:
+            try:
+                await self._power_last_store.async_save({"last": dict(self._power_last)})
+            except Exception as err:  # noqa: BLE001 - only the freshness hint is lost
+                _LOGGER.debug("Could not persist the last power values: %s", err)
 
     @callback
     def _state_changed(self, event: Any) -> None:
@@ -759,6 +780,8 @@ class SmartHeatingData:
                 return
             if entity_id == self.get_config_or_option(CONF_SWITCH_1):
                 self._detect_manual_switch_1(old_state, new_state)
+            if entity_id == self.get_config_or_option(CONF_ROOM_TEMPERATURE):
+                self._room_state_changed(old_state, new_state)
             self.evaluate(only_if_changed=True)
         else:
             # Stage 2.4: weather keeps its state (e.g. "sunny") while its
@@ -1125,6 +1148,87 @@ class SmartHeatingData:
             self._track_inverter_template()
         else:
             self.power_wait_data = False
+            self._cancel_fresh_timeout()
+        self._update_power_mode()
+
+    async def _async_load_power_last(self) -> None:
+        if not self._power_last_store:
+            return
+        try:
+            stored = await self._power_last_store.async_load()
+        except Exception:  # noqa: BLE001 - a broken file only loses the hint
+            stored = None
+        if isinstance(stored, dict) and isinstance(stored.get("last"), dict):
+            self._power_last = {str(k): str(v) for k, v in stored["last"].items()}
+
+    def _remember_power_value(self, entity_id: str, value: str) -> None:
+        if self._power_last.get(entity_id) == value:
+            return
+        self._power_last[entity_id] = value
+        if self._power_last_store:
+            self._power_last_store.async_delay_save(lambda: {"last": dict(self._power_last)}, 30)
+
+    def _room_wait_fresh(self) -> None:
+        """Treat the current room value as unconfirmed until the sensor reports a new one."""
+        self.room_temperature_fresh = False
+        if self._remove_room_timer or not self.hass:
+            return
+        self._remove_room_timer = async_call_later(
+            self.hass, FRESH_DATA_MAX_WAIT_MIN * 60, self._on_room_timeout
+        )
+
+    def _room_confirmed(self) -> None:
+        self.room_temperature_fresh = True
+        if self._remove_room_timer:
+            self._remove_room_timer()
+            self._remove_room_timer = None
+
+    @callback
+    def _on_room_timeout(self, _now: Any = None) -> None:
+        # A sensor that reports only on change may keep a steady value: after
+        # the wait limit the current value is trusted.
+        self._remove_room_timer = None
+        if self._read_float(CONF_ROOM_TEMPERATURE) is not None:
+            self.room_temperature_fresh = True
+            self._notify_if_changed()
+
+    @callback
+    def _room_state_changed(self, old_state: Any, new_state: Any) -> None:
+        def valid(st: Any) -> bool:
+            return bool(st) and st.state not in UNAVAILABLE_STATES
+        if not valid(new_state):
+            self._room_wait_fresh()
+        elif valid(old_state) and old_state.state != new_state.state:
+            # A real new reading from the sensor (not a value restored at start).
+            self._room_confirmed()
+
+    def _arm_fresh_timeout(self) -> None:
+        """Stop waiting for fresh data after FRESH_DATA_MAX_WAIT_MIN at most."""
+        if self._remove_fresh_timer or not self.hass:
+            return
+        self._remove_fresh_timer = async_call_later(
+            self.hass, FRESH_DATA_MAX_WAIT_MIN * 60, self._on_fresh_timeout
+        )
+
+    def _cancel_fresh_timeout(self) -> None:
+        if self._remove_fresh_timer:
+            self._remove_fresh_timer()
+            self._remove_fresh_timer = None
+
+    @callback
+    def _on_fresh_timeout(self, _now: Any = None) -> None:
+        self._remove_fresh_timer = None
+        if not self.power_wait_data:
+            return
+        # A plug that reports only on change can keep a steady grid voltage for
+        # a long time: after the wait limit its current value is trusted.
+        _LOGGER.warning(
+            "%s: no new values from %s for %s min, trusting the current ones",
+            self.name, sorted(self._power_suspect) or sorted(self._power_sources), FRESH_DATA_MAX_WAIT_MIN,
+        )
+        self._power_suspect = {}
+        self.power_wait_data = False
+        self._track_inverter_template()
         self._update_power_mode()
 
     def _stale_aware(self) -> bool:
@@ -1166,18 +1270,30 @@ class SmartHeatingData:
         self._power_sources = sources
         self._power_fresh = set()
         self._power_suspect = {}
+        self._cancel_fresh_timeout()
         for entity_id in sources:
             state = self.hass.states.get(entity_id)
             if state is not None and state.state not in UNAVAILABLE_STATES:
-                self._power_suspect[entity_id] = state.state
-                self._power_last[entity_id] = state.state
+                last = self._power_last.get(entity_id)
+                if last is not None and state.state != last:
+                    # Another value than the last one seen (before a restart): a new reading.
+                    self._power_fresh.add(entity_id)
+                else:
+                    self._power_suspect[entity_id] = state.state
+                self._remember_power_value(entity_id, state.state)
         # A template without entities cannot be checked for freshness.
         self.power_wait_data = bool(sources)
         if self.power_wait_data:
-            _LOGGER.info("%s: inverter template: waiting for fresh data from %s", self.name, sorted(sources))
             self._remove_power_sources = async_track_state_change_event(
                 self.hass, list(sources), self._on_power_source_change
             )
+            if self._power_fresh and (self._stale_aware() or not self._power_suspect):
+                # Fresh at the start already: decide right away.
+                self._after_power_source_change(self._stale_aware(), set(self._power_suspect))
+                return
+            _LOGGER.info("%s: inverter template: waiting for fresh data from %s", self.name, sorted(sources))
+            self._arm_fresh_timeout()
+            return
 
     @callback
     def _on_power_source_change(self, event: Any) -> None:
@@ -1197,7 +1313,7 @@ class SmartHeatingData:
             self._after_power_source_change(stale_aware, stale_before)
             return
         last = self._power_last.get(entity_id)
-        self._power_last[entity_id] = new
+        self._remember_power_value(entity_id, new)
         if old is None or old in UNAVAILABLE_STATES:
             if last is not None and new != last:
                 # Back with another value than before it went away: a new reading.
@@ -1210,6 +1326,7 @@ class SmartHeatingData:
                 if not self.power_wait_data and not (stale_aware and self._power_fresh):
                     self.power_wait_data = True
                     _LOGGER.info("%s: %s is back, waiting for its fresh data", self.name, entity_id)
+                    self._arm_fresh_timeout()
                     self._update_power_mode()
                 self._after_power_source_change(stale_aware, stale_before)
                 return
@@ -1242,6 +1359,7 @@ class SmartHeatingData:
             if parse_template_bool(result) is None:
                 return
             self.power_wait_data = False
+            self._cancel_fresh_timeout()
             _LOGGER.info(
                 "%s: fresh power data received: %s", self.name, "inverter" if self._inverter_on else "grid"
             )
@@ -1768,6 +1886,7 @@ class SmartHeatingData:
             "eco_temperature": self.eco_temperature,
             "effective_target_temperature": self.effective_target_temperature,
             "active_program": self.active_program,
+            "room_temperature_fresh": self.room_temperature_fresh,
             "programs": self.programs,
             "card_settings": self.card_settings,
             "eco_timer_until": self.eco_timer_until,

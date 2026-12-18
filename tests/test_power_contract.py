@@ -48,3 +48,8 @@ if __name__ == "__main__":
         self.assertIn('{"stale": sorted(self._power_suspect)}', COORD)
         self.assertIn("TrackTemplate(template, self._power_variables())", COORD)
         self.assertIn("self._power_last", COORD)
+
+    def test_fresh_wait_has_limit_and_last_values_survive_restart(self):
+        self.assertIn("FRESH_DATA_MAX_WAIT_MIN", COORD)
+        self.assertIn("_power_last_store", COORD)
+        self.assertIn("await self._async_load_power_last()", COORD)
