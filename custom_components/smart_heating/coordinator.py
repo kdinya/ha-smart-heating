@@ -921,13 +921,13 @@ class SmartHeatingData:
                 is_phys_on
                 and not self.heating
                 and not (self.power_hold and not self._power_allow_1)
-                and self.room_temperature < target + self._turn_off_delta()
+                and self.room_temperature < self._off_threshold(target)
             ):
                 self.heating = True
 
-            if self.heating and self.room_temperature >= target + self._turn_off_delta():
+            if self.heating and self.room_temperature >= self._off_threshold(target):
                 self.heating = False
-            elif not self.heating and self.room_temperature <= target - self.hysteresis_on:
+            elif not self.heating and self.room_temperature <= self._on_threshold(target):
                 self.heating = True
             if not self.heating:
                 self._preheat_heating = False
@@ -1073,6 +1073,14 @@ class SmartHeatingData:
         if self._preheat_heating and self.preheat_mode == "above":
             return max(self.hysteresis_off, self.preheat_delta)
         return self.hysteresis_off
+
+    def _on_threshold(self, target: float) -> float:
+        """Turn-on point, rounded to 0.01 (22.2 - 0.1 must be 22.1, not 22.0999...)."""
+        return round(target - self.hysteresis_on, 2)
+
+    def _off_threshold(self, target: float) -> float:
+        """Turn-off point, rounded to 0.01 (16.1 + 0.1 must be 16.2, not 16.200...01)."""
+        return round(target + self._turn_off_delta(), 2)
 
     def _set_preheat_numbers(self, source: dict) -> None:
         if source.get("preheat_mode") in PREHEAT_MODES:
@@ -1564,7 +1572,7 @@ class SmartHeatingData:
             s1_state = self.hass.states.get(switch_1_id) if switch_1_id else None
             is_phys_on = (s1_state.state == "on") if s1_state else False
             if self.room_temperature is not None:
-                if is_phys_on and self.room_temperature < target + self.hysteresis_off:
+                if is_phys_on and self.room_temperature < round(target + self.hysteresis_off, 2):
                     self.heating = True
                 elif self.room_temperature < target:
                     self.heating = True

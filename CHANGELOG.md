@@ -2,6 +2,7 @@
 
 ## 1.1.1 — 2026-12-16
 
+- Fix: the hysteresis turn-on and turn-off points are rounded to 0.01 before they are compared with the room temperature. Floating-point maths made some of them a hair off (e.g. target 22.2 − 0.1 = 22.0999…, so a room at exactly 22.10 did not switch the boiler on). Behaviour is otherwise unchanged.
 - Card: Eco mark placement — the Eco temperature now starts at the top of the whole-number digits and the **ECO** word at the top of the decimal digit (both still end at the right edge of °C and follow the decimal/°C size settings).
 - Card: setting the target to the Eco temperature with −/+ now shows the full Eco look at once (green scale, −/+ rings, Eco mark, green **ECO** badge on the schedule button); the Eco on/off button still shows the real Eco timer.
 - Card: on phones the fifth left block keeps its icons in one row inside the block — gaps and icons shrink to fit instead of running into the right edge.
