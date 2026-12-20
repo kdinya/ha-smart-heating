@@ -2,6 +2,8 @@
 
 ## 1.1.1 — 2026-12-16
 
+- Card: Eco is easy to see. While Eco is on (quick Eco timer or an Eco hour of the active program): the spinning scale inside the dial (animated dial effects) is green, the −/+ rings are green (also when the target equals the Eco temperature), the Eco badge of the schedule button is green, and the Eco temperature with the word **ECO** sits next to the room temperature — above the decimal digits and °C, right-aligned with °C and scaled with the decimal/°C size — instead of the hard-to-read pill above the dial (the pill is still shown for a program outside its Eco hours).
+- Card: Eco on/off button in the fifth left block, to the right of the theme button. On starts the quick Eco timer for 24 h (the longest the service allows), off cancels it. New test `tests/card_eco.mjs`.
 - Card: the current and target temperature digits look as before 1.1.0 again — thinner 7-segment strokes (as in beta 0.10.2), the decimal part of the room temperature is back to 0.8 of the digit size. A size you set yourself in the editor is kept.
 - Card: the **Turn-off hysteresis** slider and −/+ start at 0.1 °C, the smallest value the integration accepts (it used to go down to 0 and then jump back).
 - Editor: **Card proportion (W/H)** moves in 0.01 steps, so its reset button brings back the default 1.64 exactly.
