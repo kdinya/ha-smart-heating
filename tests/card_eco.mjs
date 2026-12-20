@@ -25,6 +25,7 @@ for (const layout of ['wide', 'mobile']) {
     if (R.querySelector('.adjust').classList.contains('is-eco')) fail(`${layout}: −/+ must be orange without Eco`);
     if (R.querySelector('.dial-fx').classList.contains('fx-eco')) fail(`${layout}: scale must not be green without Eco`);
     const t = R.querySelector('[data-eco-toggle]');
+    if (R.querySelector('.sh-status').style.getPropertyValue('--n') !== '2') fail(`${layout}: status row icon count`);
     if (!t || t.closest('.sh-status') === null) fail(`${layout}: Eco button must be in the theme row`);
     if (t.getAttribute('aria-pressed') !== 'false' || !t.title) fail(`${layout}: Eco button label/state`);
     t.click();
@@ -34,7 +35,12 @@ for (const layout of ['wide', 'mobile']) {
     // target equal to the Eco temperature: green −/+ only
     card.hass = mk({ temperature: 18, eco_timer_until: 0 }, calls); card.render(); R = card.shadowRoot;
     if (!R.querySelector('.adjust').classList.contains('is-eco')) fail(`${layout}: −/+ green when target = Eco`);
-    if (R.querySelector('.temp-eco')) fail(`${layout}: target = Eco is not Eco mode`);
+    // target = Eco temperature looks exactly like Eco (the Eco button still shows the real timer)
+    if (!R.querySelector('.temp .temp-eco')) fail(`${layout}: target = Eco shows the Eco mark`);
+    if (!R.querySelector('.dial-fx').classList.contains('fx-eco')) fail(`${layout}: target = Eco makes the scale green`);
+    { const pb = R.querySelector('[data-program-btn]'), bd = pb.querySelector('.badge');
+      if (!pb.classList.contains('is-eco') || !bd || bd.textContent !== 'ECO' || !/#22c55e/.test(bd.getAttribute('style'))) fail(`${layout}: target = Eco gives the green ECO badge`); }
+    if (R.querySelector('[data-eco-toggle]').classList.contains('is-on')) fail(`${layout}: Eco button follows the real timer`);
     // Eco on
     calls.length = 0;
     card.hass = mk({ eco_timer_until: future }, calls); card.render(); R = card.shadowRoot;
@@ -57,6 +63,10 @@ for (const layout of ['wide', 'mobile']) {
     if (R.querySelector('.adjust').classList.contains('is-eco')) fail(`${layout}: 18.5 is not Eco`);
     R.querySelector('.adjust button[data-delta^="-"]').click();
     if (!R.querySelector('.adjust').classList.contains('is-eco')) fail(`${layout}: −/+ turn green at once when the target reaches Eco`);
+    if (!R.querySelector('.temp .temp-eco') || !R.querySelector('.dial-fx').classList.contains('fx-eco')) fail(`${layout}: the whole Eco look appears at once when the target reaches Eco`);
+    if (R.querySelector('.target-int').textContent + R.querySelector('.target-dec').textContent !== '18.0') fail(`${layout}: the new target stays on screen`);
+    R.querySelector('.adjust button[data-delta^="-"]').click();
+    if (R.querySelector('.temp .temp-eco') || R.querySelector('.adjust').classList.contains('is-eco')) fail(`${layout}: leaving the Eco temperature drops the Eco look at once`);
     card.remove();
   }
 }

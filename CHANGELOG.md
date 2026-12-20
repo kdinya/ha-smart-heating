@@ -2,6 +2,9 @@
 
 ## 1.1.1 — 2026-12-16
 
+- Card: Eco mark placement — the Eco temperature now starts at the top of the whole-number digits and the **ECO** word at the top of the decimal digit (both still end at the right edge of °C and follow the decimal/°C size settings).
+- Card: setting the target to the Eco temperature with −/+ now shows the full Eco look at once (green scale, −/+ rings, Eco mark, green **ECO** badge on the schedule button); the Eco on/off button still shows the real Eco timer.
+- Card: on phones the fifth left block keeps its icons in one row inside the block — gaps and icons shrink to fit instead of running into the right edge.
 - Card: Eco is easy to see. While Eco is on (quick Eco timer or an Eco hour of the active program): the spinning scale inside the dial (animated dial effects) is green, the −/+ rings are green (also when the target equals the Eco temperature), the Eco badge of the schedule button is green, and the Eco temperature with the word **ECO** sits next to the room temperature — above the decimal digits and °C, right-aligned with °C and scaled with the decimal/°C size — instead of the hard-to-read pill above the dial (the pill is still shown for a program outside its Eco hours).
 - Card: Eco on/off button in the fifth left block, to the right of the theme button. On starts the quick Eco timer for 24 h (the longest the service allows), off cancels it. New test `tests/card_eco.mjs`.
 - Card: the current and target temperature digits look as before 1.1.0 again — thinner 7-segment strokes (as in beta 0.10.2), the decimal part of the room temperature is back to 0.8 of the digit size. A size you set yourself in the editor is kept.
