@@ -28,14 +28,19 @@ card._statsHistory = {
 card._statsOpen = true;
 card.render();
 const root = card.shadowRoot;
-const rows = () => [...root.querySelectorAll('.stats-c1-log tbody tr')].map(r => [...r.children].map(c => c.textContent.trim()));
+const rows = () => [...root.querySelectorAll('.stats-c1-log tbody tr:not(.stats-c1-gap)')].map(r => [...r.children].map(c => c.textContent.trim()));
 const head = () => root.querySelector('.stats-c1-log').firstElementChild.textContent;
 let r = rows();
 const want = [['1', '06:00', '07:30', '1 год 30 хв'], ['2', '10:00', '10:20 (немає зв’язку)', '20 хв'], ['3', '21:00', '23:59', '3 год 0 хв']];
 if (JSON.stringify(r) !== JSON.stringify(want)) fail('rows ' + JSON.stringify(r));
 if (!head().includes('Relay A')) fail('name ' + head());
+const gaps = [...root.querySelectorAll('.stats-c1-log tbody tr.stats-c1-gap')].map(r => [...r.children].map(c => c.textContent.trim()).filter(Boolean));
+if (JSON.stringify(gaps) !== JSON.stringify([['Котел не працював', '2 год 30 хв'], ['Котел не працював', '10 год 40 хв']])) fail('gaps ' + JSON.stringify(gaps));
 if (!root.querySelector('.stats-c1-log tfoot').textContent.includes('4 год 50 хв')) fail('total');
 if (root.querySelector('.stats-c1-log').innerHTML.includes('undefined')) fail('undefined text');
+if (root.querySelector('.stats-backdrop').textContent.includes('undefined')) fail('undefined in the statistics window');
+if (root.querySelector('.stats-day-prev').textContent.trim() !== '◀ Вчора') fail('prev day ' + root.querySelector('.stats-day-prev').textContent);
+for (const t of ['Добова статистика роботи', 'Температура за добу', 'У кімнаті', 'Час роботи контакту #1', 'Циклів запуску', 'історії Home Assistant']) if (!root.querySelector('.stats-backdrop').textContent.includes(t)) fail('missing text ' + t);
 
 // another contact chosen in the settings -> its history is used
 card.hass = { ...hass, states: { ...hass.states, 'climate.z': climate('switch.relay_b') } };
@@ -48,6 +53,7 @@ if (!head().includes('Relay B')) fail('name b');
 card.setConfig({ type: 'custom:smart-heating-card', entity: 'climate.z', language: 'en' });
 card.render();
 if (!head().includes('When the boiler was allowed to run')) fail('en title ' + head());
+if (root.querySelector('.stats-backdrop').textContent.includes('undefined')) fail('undefined in the English statistics window');
 
 // no contact selected
 card.hass = { ...hass, states: { ...hass.states, 'climate.z': climate('') } };
