@@ -2,6 +2,7 @@
 
 ## 1.1.1 — 2026-12-16
 
+- Card: the statistics window has a table of when Contact 1 was closed and opened that day (start, end, duration, total) — the times the boiler was allowed to run. The contact is the one chosen as Contact 1 in the settings (`switch_1`), not a fixed entity; its name is shown above the table. A period still running shows **now**, a period cut by a lost relay shows **no connection**. New test `tests/card_c1_log.mjs`.
 - Card: the statistics chart can be zoomed to see when the room temperature turned (boiler on/off) to the minute — +/− buttons, the mouse wheel or two fingers zoom (down to 15 min), dragging left/right moves along the day, ⤢ shows the whole day again. The time grid gets finer when zoomed (6 h → 5 min) and the temperature scale follows the visible part. Only the chart is redrawn, the window is not rebuilt. A new day opens unzoomed. New test `tests/card_stats_zoom.mjs`.
 - Fix: the hysteresis turn-on and turn-off points are rounded to 0.01 before they are compared with the room temperature. Floating-point maths made some of them a hair off (e.g. target 22.2 − 0.1 = 22.0999…, so a room at exactly 22.10 did not switch the boiler on). Behaviour is otherwise unchanged.
 - Card: Eco mark placement — the Eco temperature now starts at the top of the whole-number digits and the **ECO** word at the top of the decimal digit (both still end at the right edge of °C and follow the decimal/°C size settings).
